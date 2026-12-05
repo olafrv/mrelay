@@ -1,9 +1,15 @@
 include .env
 export
 
+# Targets are commands, not files (a test/ folder exists, for example)
+.PHONY: test test.config test.smoke build push dns env web.test
+
 # MRELAY_BUILD_LOCAL=1 => images are built here from source, never pulled from
 # or pushed to DOCKER_REGISTRY (so the running code always matches this repo).
 BUILD_LOCAL := $(filter 1,$(MRELAY_BUILD_LOCAL))
+
+CERTS_IMAGE := ${DOCKER_REGISTRY}/mrelay_certs:latest
+CERTBOT_DIRS := --config-dir /etc/letsencrypt --work-dir /tmp/certbot-work --logs-dir /var/log/letsencrypt
 
 env:
 	@ env | grep -E "MRELAY_" || (echo "MRELAY_ variables not set." && exit 1)
@@ -32,14 +38,125 @@ postfix.stop:
 postfix.sh:
 	docker exec -it mrelay_postfix /bin/bash
 
-postfix.certs.list:
-	@ docker exec mrelay_postfix bash -c "certbot certificates"
+# Kept for compatibility: certificates now live in mrelay_certs
+postfix.certs.list: certs.list
+postfix.certs.renew: certs.renew
+postfix.certs.renew.force: certs.renew.force
 
-postfix.certs.renew:
-	@ docker exec mrelay_postfix bash -c "./supervisord/certbot.sh"
+# --- Certificates (mrelay_certs): the only container that issues them ---
 
-postfix.certs.renew.force:
-	@ docker exec mrelay_postfix bash -c "MRELAY_POSTFIX_CERTBOT_FLAG=--force-renewal ./supervisord/certbot.sh"
+certs.image:
+ifeq ($(BUILD_LOCAL),)
+	docker pull ${CERTS_IMAGE}
+else
+	docker compose -f ./certs/docker-compose.yaml build
+endif
+
+# Writes mount/secrets/cloudflare.ini from MRELAY_POSTFIX_CERTBOT_CF_API_KEY in
+# .env, readable only by mrelay_certs (uid 2511). The token goes through stdin,
+# never a command line. Re-run (then make certs.start) after changing the token.
+certs.secret: certs.image
+	@ sed -n 's/^MRELAY_POSTFIX_CERTBOT_CF_API_KEY=//p' .env | tail -n 1 \
+	  | sed -e 's/^"\(.*\)"$$/\1/' -e "s/^'\(.*\)'$$/\1/" \
+	  | docker run --rm -i --user 0 --entrypoint sh -v "$(CURDIR)/mount:/m" ${CERTS_IMAGE} -c '\
+	    set -e; umask 077; IFS= read -r t || true; \
+	    if [ -z "$$t" ]; then echo "MRELAY_POSTFIX_CERTBOT_CF_API_KEY is empty in .env" >&2; exit 1; fi; \
+	    mkdir -p /m/secrets; chmod 700 /m/secrets; \
+	    printf "dns_cloudflare_api_token=%s\n" "$$t" > /m/secrets/cloudflare.ini.tmp; \
+	    chown 2511:2511 /m/secrets/cloudflare.ini.tmp; chmod 400 /m/secrets/cloudflare.ini.tmp; \
+	    mv /m/secrets/cloudflare.ini.tmp /m/secrets/cloudflare.ini'
+	@ echo "Wrote mount/secrets/cloudflare.ini (readable only by mrelay_certs)"
+
+# Idempotent: folders and ownership for mrelay_certs. Existing certificates
+# are kept (no re-issue); runs as root in a throwaway container, no sudo.
+certs.init: certs.secret
+	docker run --rm --user 0 --entrypoint sh -v "$(CURDIR)/mount:/m" ${CERTS_IMAGE} -c '\
+	  set -e; \
+	  mkdir -p /m/letsencrypt /m/logs/letsencrypt /m/www/acme /m/status/certs; \
+	  chown -R 2511:2511 /m/letsencrypt /m/logs/letsencrypt /m/www/acme /m/status/certs; \
+	  chmod 755 /m/www /m/www/acme /m/status /m/status/certs; chmod 700 /m/logs/letsencrypt'
+
+certs.start: certs.init
+	docker compose -f ./certs/docker-compose.yaml up --detach --force-recreate
+
+certs.run: certs.init
+	docker compose -f ./certs/docker-compose.yaml up --force-recreate
+
+certs.stop:
+	docker compose -f ./certs/docker-compose.yaml down
+
+certs.sh:
+	docker exec -it mrelay_certs /bin/sh
+
+certs.logs:
+	docker logs --tail 100 -f mrelay_certs
+
+certs.status:
+	@ cat mount/status/certs/certs.txt
+
+certs.list:
+	@ docker exec mrelay_certs certbot certificates ${CERTBOT_DIRS}
+
+certs.renew:
+	docker exec mrelay_certs /run.sh once
+
+certs.renew.dry:
+	docker exec mrelay_certs /run.sh once --dry-run
+
+certs.renew.force:
+	docker exec mrelay_certs /run.sh once --force-renewal
+
+# --- Web (mrelay_web): static sites, /status, MTA-STS policy ---
+
+# mount/www/sites: owned by you (edit sites without sudo), readable by nginx
+web.init:
+	@ docker run --rm --user 0 --entrypoint sh -v "$(CURDIR)/mount:/m" ${CERTS_IMAGE} -c '\
+	  mkdir -p /m/www/sites /m/www/acme /m/status/relay; \
+	  chown $(shell id -u):$(shell id -g) /m/www/sites; chmod 755 /m/www /m/www/sites'
+
+web.start: web.init
+ifeq ($(BUILD_LOCAL),)
+	docker pull ${DOCKER_REGISTRY}/mrelay_web:latest
+	docker compose -f ./web/docker-compose.yaml up --detach
+else
+	docker compose -f ./web/docker-compose.yaml up --detach --build
+endif
+
+web.run: web.init
+	docker compose -f ./web/docker-compose.yaml up --build
+
+web.stop:
+	docker compose -f ./web/docker-compose.yaml down
+
+web.sh:
+	docker exec -it mrelay_web /bin/sh
+
+web.logs:
+	docker logs --tail 100 -f mrelay_web
+
+# Re-render the configuration (e.g. after adding a site) without a restart
+web.reload:
+	docker exec mrelay_web /render.sh --reload
+
+# L2 checks against the running mrelay_web (no mail is sent)
+web.test:
+	bash ./test/web-l2.sh
+
+# DNS records for MTA-STS and TLS reporting, compared with what is published
+dns.mta-sts:
+	@ echo "--- MTA-STS / TLS-RPT ---"
+	@ id=$$(docker exec mrelay_web /mta-sts-policy.sh --id) || exit 1; \
+	  ip=$$(dig +short A ${MRELAY_POSTFIX_HOSTNAME} | tail -n 1); \
+	  echo "Publish these records:"; \
+	  echo "  mta-sts.${MRELAY_POSTFIX_DOMAIN}.     A    $$ip"; \
+	  echo "  _mta-sts.${MRELAY_POSTFIX_DOMAIN}.    TXT  \"v=STSv1; id=$$id\""; \
+	  echo "  _smtp._tls.${MRELAY_POSTFIX_DOMAIN}.  TXT  \"v=TLSRPTv1; rua=mailto:tlsrpt@${MRELAY_POSTFIX_DOMAIN}\""; \
+	  echo "Published now:"; \
+	  echo "  mta-sts     A   $$(dig +short A mta-sts.${MRELAY_POSTFIX_DOMAIN} | tr '\n' ' ')"; \
+	  echo "  _mta-sts    TXT $$(dig +short TXT _mta-sts.${MRELAY_POSTFIX_DOMAIN} | tr '\n' ' ')"; \
+	  echo "  _smtp._tls  TXT $$(dig +short TXT _smtp._tls.${MRELAY_POSTFIX_DOMAIN} | tr '\n' ' ')"; \
+	  echo "Policy served at https://mta-sts.${MRELAY_POSTFIX_DOMAIN}/.well-known/mta-sts.txt:"; \
+	  curl -s -m 10 https://mta-sts.${MRELAY_POSTFIX_DOMAIN}/.well-known/mta-sts.txt | sed 's/^/  /' || true
 
 tunnel.run:
 	docker compose -f ./tunnel/docker-compose.yaml up --detach --build
@@ -52,16 +169,24 @@ else
 	docker compose -f ./tunnel/docker-compose.yaml up -d --build
 endif
 
+# Line for ~/.ssh/authorized_keys on the public server: the key may only open
+# the configured reverse forward (no shell, no other ports)
+tunnel.authorized_keys:
+	@ bash ./tunnel/authorized-keys.sh
+
 tunnel.stop:
 	docker compose -f ./tunnel/docker-compose.yaml down
 
 tunnel.sh:
 	docker exec -it mrelay_tunnel /bin/bash
 
+# Deprecated: mrelay_web serves the status at https://<hostname>/status
 tunnel.monitor.run:
+	@ echo "DEPRECATED: use make web.start (status at https://${MRELAY_POSTFIX_HOSTNAME}/status)"
 	docker compose -f ./tunnel_monitor/docker-compose.yaml up --detach --build
 
 tunnel.monitor.start:
+	@ echo "DEPRECATED: use make web.start (status at https://${MRELAY_POSTFIX_HOSTNAME}/status)"
 ifeq ($(BUILD_LOCAL),)
 	docker pull ${DOCKER_REGISTRY}/mrelay_tunnel_monitor:latest
 	docker compose -f ./tunnel_monitor/docker-compose.yaml up --detach
@@ -83,6 +208,8 @@ build:
 ifneq ($(BUILD_LOCAL),)
 	# Local only: build for this host's platform, no push
 	docker compose -f ./postfix/docker-compose.yaml build
+	docker compose -f ./certs/docker-compose.yaml build
+	docker compose -f ./web/docker-compose.yaml build
 	docker compose -f ./tunnel_monitor/docker-compose.yaml build
 	# Plain docker build: compose rejects tunnel's key volume when the tunnel isn't configured
 	docker build -t ${DOCKER_REGISTRY}/mrelay_tunnel:latest ./tunnel
@@ -96,6 +223,12 @@ else
 		--build-arg "MRELAY_TIMEZONE=${MRELAY_TIMEZONE}" \
 		--push --platform ${DOCKER_PLATFORM} \
 		-t ${DOCKER_REGISTRY}/mrelay_postfix:latest ./postfix
+	docker buildx build \
+		--push --platform ${DOCKER_PLATFORM} \
+		-t ${DOCKER_REGISTRY}/mrelay_certs:latest ./certs
+	docker buildx build \
+		--push --platform ${DOCKER_PLATFORM} \
+		-t ${DOCKER_REGISTRY}/mrelay_web:latest ./web
 	docker buildx build \
 		--push --platform ${DOCKER_PLATFORM} \
 		-t ${DOCKER_REGISTRY}/mrelay_tunnel_monitor:latest ./tunnel_monitor
@@ -135,13 +268,32 @@ dns.dmarc:
 
 dns: dns.dkim dns.spf dns.dmarc
 
+# L1: configuration checks, no mail sent. Default: a throwaway container with
+# the example.test domain (test/example.test.env). LIVE=1: the running container.
+test.config:
+ifeq ($(LIVE),)
+	docker build -q -t mrelay_postfix:test --build-arg MRELAY_TIMEZONE=UTC ./postfix
+	docker run --rm --env-file ./test/example.test.env --entrypoint bash mrelay_postfix:test \
+	  -c '/entrypoint.sh >/dev/null && /entrypoint.sh >/dev/null && /test-config.sh'
+	bash ./test/certs-l1.sh
+	bash ./test/web-l1.sh
+	bash ./test/tunnel-l1.sh
+else
+	docker exec mrelay_postfix /test-config.sh
+endif
+
+# Full start of the postfix image (test domain, no certificate, files owned by
+# the old service IDs as after an upgrade), then SMTP and local delivery.
+test.smoke:
+	bash ./test/smoke.sh
+
+# L2: SMTP tests against the running server (sends a few test messages to
+# MRELAY_TEST_RCPT). Needs swaks on the host.
 test:
-	if ! which sendemail; \
-	then \
-		apt-get install -y sendemail; \
-	fi
+	@ which swaks >/dev/null || (echo "Install swaks first: apt install swaks" && exit 1)
 	bash ./postfix/test.sh
 
 install.docker:
 	# If you don't have it (latest docker official version)
-	bash -c "$(curl -fsSL https://raw.githubusercontent.com/olafrv/my_collections/refs/heads/main/scripts/bash/install-docker.sh)"
+	# Pinned to a reviewed commit (fix 15); update the hash deliberately
+	bash -c "$(curl -fsSL https://raw.githubusercontent.com/olafrv/my_collections/df470fea8c5b6a4af1086a31781ffe7f22bffdc8/scripts/bash/install-docker.sh)"

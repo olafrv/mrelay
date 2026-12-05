@@ -1,0 +1,50 @@
+services:
+  web:
+    image: ${DOCKER_REGISTRY}/mrelay_web:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: mrelay_web
+    restart: always
+    # tini: forwards SIGTERM and reaps the watch.sh loop
+    init: true
+    user: "101:101"
+    # Read access to certificates and private keys (see mrelay_certs)
+    group_add:
+      - "${MRELAY_CERTS_READER_GID:-2510}"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    # Writable only by uid 101: the root filesystem is read-only
+    tmpfs:
+      - /tmp:uid=101,gid=101,mode=0700                 # nginx pid and temp files
+      - /etc/nginx/conf.d:uid=101,gid=101,mode=0755    # rendered configuration
+      - /run/mrelay-web:uid=101,gid=101,mode=0755      # MTA-STS policy, status
+    mem_limit: 128m
+    pids_limit: 64
+    ports:
+      # MRELAY_WEB_BIND empty: all IPv4 and IPv6 addresses
+      - "${MRELAY_WEB_BIND:+${MRELAY_WEB_BIND}:}${MRELAY_WEB_HTTP_PORT:-80}:8080"
+      - "${MRELAY_WEB_BIND:+${MRELAY_WEB_BIND}:}${MRELAY_WEB_HTTPS_PORT:-443}:8443"
+    env_file:
+      - ../.env
+    environment:
+      # Nothing secret is needed here
+      MRELAY_POSTFIX_CERTBOT_CF_API_KEY: ""
+      MRELAY_POSTFIX_SPAMHAUS_KEY: ""
+    volumes:
+      - ../mount/letsencrypt:/etc/letsencrypt:ro
+      - ../mount/www/sites:/srv/www/sites:ro
+      - ../mount/www/acme:/srv/www/acme:ro
+      - ../mount/status:/srv/status:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 60s
+      timeout: 5s

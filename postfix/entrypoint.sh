@@ -3,14 +3,21 @@
 set -e  # exit on error
 trap 'echo "Error on line $LINENO"' ERR
 
-# LOL: Remove ;) /usr/local/games:/usr/games
-sed -i '/^PATH=.*/d' /etc/environment
-echo "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
-    >> /etc/environment
+# Only what cron needs. MRELAY_* values are deliberately NOT written here:
+# /etc/environment is world-readable and no cron job needs them.
+cat - > /etc/environment <<EOF
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+SHELL=/bin/bash
+EOF
 
-# Required for cron jobs to work
-echo "SHELL=/bin/bash" >> /etc/environment
-printenv | grep "^MRELAY_POSTFIX_" >> /etc/environment
+# Test mode (make test.config): write every config file, start nothing.
+if [ "${MRELAY_RENDER_ONLY}" = "1" ]
+then
+    /supervisord/opendkim.sh
+    /supervisord/opendmarc.sh
+    /supervisord/postfix.sh
+    exit 0
+fi
 
 # Start supervisord and services
 mkdir -p /var/log/supervisord

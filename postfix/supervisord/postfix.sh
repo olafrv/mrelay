@@ -22,6 +22,22 @@ log "Setting up Postfix..."
 # Overwrite main.cf with template postfix-main.conf
 cp /etc/postfix/postfix-main.conf /etc/postfix/main.cf
 
+# Fix 4: Spamhaus listings are rejected (default) or only logged ("warn",
+# reject_warning in mail.log). The template has every Spamhaus check wrapped
+# in warn_if_reject; "reject" removes that prefix.
+spamhaus_mode="${MRELAY_POSTFIX_SPAMHAUS_MODE:-reject}"
+case "${spamhaus_mode}" in
+    reject) sed -i 's/warn_if_reject reject_spamhaus_/reject_spamhaus_/' /etc/postfix/main.cf ;;
+    warn)   log "WARNING: MRELAY_POSTFIX_SPAMHAUS_MODE=warn, Spamhaus listings are only logged" ;;
+    *)      log "ERROR: MRELAY_POSTFIX_SPAMHAUS_MODE must be 'reject' or 'warn', not '${spamhaus_mode}'"
+            exit 1 ;;
+esac
+
+# Restore the packaged master.cf: entries are appended below on every start,
+# so a container restart would otherwise duplicate them
+[ -f /etc/postfix/master.cf.orig ] || cp /etc/postfix/master.cf /etc/postfix/master.cf.orig
+cp /etc/postfix/master.cf.orig /etc/postfix/master.cf
+
 # Set the hostname to the specified FQDN (gethostname() could be useless)
 postconf -e "MRELAY_POSTFIX_HOSTNAME=${MRELAY_POSTFIX_HOSTNAME}"
 postconf -e 'myhostname = $MRELAY_POSTFIX_HOSTNAME'
@@ -44,12 +60,37 @@ else
     postconf -e "mydestination = $locdoms" # local delivered
     postconf -e "relay_domains = $pubdoms" # authorized relays
     postconf -e 'relayhost = $MRELAY_POSTFIX_RELAYHOST'
+
+    # Fix 6: accept only known recipients, rejected during the SMTP
+    # conversation (no bounce later). "@domain" accepts the whole domain.
+    # mrelay's own mailboxes and postmaster@ (RFC 5321) are always added.
+    if [ -n "${MRELAY_POSTFIX_RELAY_RECIPIENTS}" ]
+    then
+        rr=/etc/postfix/relay_recipients
+        : > "${rr}"
+        for r in ${MRELAY_POSTFIX_RELAY_RECIPIENTS}
+        do
+            case "$r" in
+                *@*) echo "$r OK" >> "${rr}" ;;
+                *)   log "ERROR: MRELAY_POSTFIX_RELAY_RECIPIENTS: '$r' is not an address or @domain"
+                     exit 1 ;;
+            esac
+        done
+        for a in dmarc tlsrpt postmaster
+        do
+            echo "${a}@${MRELAY_POSTFIX_DOMAIN} OK" >> "${rr}"
+        done
+        sort -u -o "${rr}" "${rr}"
+        postmap "hash:${rr}"
+        postconf -e "relay_recipient_maps = hash:${rr}"
+        log "Relay recipients: $(cut -d' ' -f1 "${rr}" | tr '\n' ' ')"
+    else
+        log "WARNING: MRELAY_POSTFIX_RELAY_RECIPIENTS is empty, mail to any address at the relayed domains is accepted"
+    fi
 fi
 
-# Set TLS certificates paths
-d='/etc/letsencrypt/live'  # Let's Encrypt Directory (Live)
-postconf -e "smtpd_tls_cert_file=${d}/${MRELAY_POSTFIX_DOMAIN}/fullchain.pem"
-postconf -e "smtpd_tls_key_file=${d}/${MRELAY_POSTFIX_DOMAIN}/privkey.pem"
+# TLS certificate (issued by the mrelay_certs container, mounted read-only)
+configure_tls
 
 # https://www.spamhaus.org/organization/dnsblusage/
 # https://www.spamhaus.org/whitepapers/dnsbl_function/
@@ -58,9 +99,11 @@ classes="reject_spamhaus_client, reject_spamhaus_helo, reject_spamhaus_sender"
 postconf -e "smtpd_restriction_classes = $classes"
 if [ -z "${MRELAY_POSTFIX_SPAMHAUS_KEY}" ]
 then
-    postconf -e "reject_spamhaus_client ="
-    postconf -e "reject_spamhaus_helo ="
-    postconf -e "reject_spamhaus_sender ="
+    # A restriction class may not be empty (smtpd stops with "needs a
+    # definition"): without a key each class is a no-op lookup instead
+    postconf -e "reject_spamhaus_client = check_client_access static:dunno"
+    postconf -e "reject_spamhaus_helo = check_client_access static:dunno"
+    postconf -e "reject_spamhaus_sender = check_client_access static:dunno"
 else
     sph='dq.spamhaus.net'
     zen="${MRELAY_POSTFIX_SPAMHAUS_KEY}.zen.${sph}"
@@ -98,8 +141,8 @@ EOF
 
 # Avoid external MAIL FROM (envelope sender) spoofing
 cat -> /etc/postfix/access_sender_no_spoofing <<EOF
-olafrv.com REJECT "No spoofing"
-mail.olafrv.com REJECT "No spoofing"
+${MRELAY_POSTFIX_DOMAIN} REJECT "No spoofing"
+${MRELAY_POSTFIX_HOSTNAME} REJECT "No spoofing"
 EOF
 postmap /etc/postfix/access_sender_no_spoofing
 
@@ -118,14 +161,32 @@ EOF
 dmarc_reports_dir=${POSTFIX_CHROOT}/opendmarc
 mkdir -p ${dmarc_reports_dir}
 chmod 770 ${dmarc_reports_dir}
-chown opendmarc:opendmarc ${dmarc_reports_dir}
+chown -R opendmarc:opendmarc ${dmarc_reports_dir}
 
+# Fix 7: limits, so that mail to dmarc@ cannot fill the disk.
+#  - message over 1 MB: dropped and logged, exit 0 (an error would bounce to
+#    a possibly forged sender: backscatter). Real reports are small.
+#  - folder over 100 MB: exit 75 (EX_TEMPFAIL), Postfix keeps and retries it.
 cat - > /etc/postfix/dmarc_mail_save.sh <<EOF
 #!/bin/bash
+MAX_MESSAGE=\$((1024 * 1024))
+MAX_FOLDER_KB=\$((100 * 1024))
+dir="${dmarc_reports_dir}"
+if [ "\$(du -sk "\$dir" | cut -f1)" -ge "\$MAX_FOLDER_KB" ]; then
+    echo "report folder full (100 MB), retry later"
+    exit 75
+fi
 ts=\$(date +%Y%m%d_%H%M%S)_\$RANDOM
-fp="${dmarc_reports_dir}/\${ts}_dmarc.eml"
+fp="\$dir/\${ts}_dmarc.eml"
+head -c \$((MAX_MESSAGE + 1)) > "\$fp.tmp"
+cat > /dev/null   # read the rest, if any
+if [ "\$(stat -c %s "\$fp.tmp")" -gt "\$MAX_MESSAGE" ]; then
+    rm -f "\$fp.tmp"
+    echo "dropped: message over 1 MB"
+    exit 0
+fi
+mv "\$fp.tmp" "\$fp"
 echo "to: \$fp"
-cat > "\$fp"
 EOF
 chmod +x /etc/postfix/dmarc_mail_save.sh
 
@@ -143,6 +204,25 @@ EOF
 postmap /etc/postfix/dmarc_transport_map
 postconf -e "transport_maps = hash:/etc/postfix/dmarc_transport_map"
 
+# Fix 2: remove Authentication-Results headers that claim to come from this
+# server (RFC 8601 section 5); only our own milters may add them. header_checks
+# runs in cleanup before the milters see the message, so neither OpenDMARC nor
+# the final mailbox see forged ones. Headers added by the milters themselves
+# are not checked (milter_header_checks is not set).
+host_re=$(printf '%s' "${MRELAY_POSTFIX_HOSTNAME}" | sed 's/[.]/\\./g')
+printf '/^Authentication-Results:[[:space:]]*%s([[:space:];]|$)/ IGNORE\n' "${host_re}" \
+    > /etc/postfix/header_checks
+postconf -e "header_checks = regexp:/etc/postfix/header_checks"
+
+# Fix 5: when OpenDKIM or OpenDMARC does not answer, tell senders to retry
+# later (tempfail, default) instead of accepting the mail unchecked (accept)
+milter_action="${MRELAY_POSTFIX_MILTER_DEFAULT_ACTION:-tempfail}"
+case "${milter_action}" in
+    tempfail|accept|reject|quarantine) ;;
+    *) log "ERROR: MRELAY_POSTFIX_MILTER_DEFAULT_ACTION must be tempfail, accept, reject or quarantine, not '${milter_action}'"
+       exit 1 ;;
+esac
+
 # Mail Filters
 cat - >> /etc/postfix/main.cf <<EOF
 # https://www.postfix.org/MILTER_README.html
@@ -154,7 +234,7 @@ custom_dmarc_milter=inet:localhost:9030
 
 # Enabled mail filters
 milter_protocol=6
-milter_default_action=accept
+milter_default_action=${milter_action}
 smtpd_milters=\${custom_dkim_milter}, \${custom_dmarc_milter}
 non_smtpd_milters=\$smtpd_milters
 
@@ -164,14 +244,22 @@ non_smtpd_milters=\$smtpd_milters
 internal_mail_filter_classes=bounce
 EOF
 
-# Request a certificate from Let's Encrypt DNS-01 challenge
-# See /var/log/letsencrypt/letsencrypt.log for details
-log "Requesting certificate from Let's Encrypt..."
-bash /supervisord/certbot.sh >/dev/null 2>&1
+# Test mode (make test.config): configuration written, do not start
+if [ "${MRELAY_RENDER_ONLY}" = "1" ]
+then
+    log "Render only: Postfix configured, not starting"
+    exit 0
+fi
 
 # postfix/postfix-script: fatal: Postfix integrity check failed!
 # postsuper: fatal: scan_dir_push: open directory defer: Permission denied
 # postfix set-permissions
+
+# Queue files keep their owner's numeric ID across image upgrades: re-own
+# anything not owned by root or the current postfix user (fixed IDs), before
+# "postfix check" looks at the queue
+find "${POSTFIX_CHROOT}" -xdev -path "${POSTFIX_CHROOT}/opendmarc" -prune \
+    -o ! -user root ! -user postfix -exec chown -h postfix {} +
 
 log "Checking Postfix config..."
 if /usr/sbin/postfix check

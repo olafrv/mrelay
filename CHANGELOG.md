@@ -1,0 +1,139 @@
+# Changelog
+
+## Unreleased: security hardening
+
+The result of a security review. Every change works for any domain: new
+behaviour is controlled by environment variables, with safe defaults. See
+*Security behaviour* in the README for the summary.
+
+### Upgrade notes
+
+Read these before deploying to an existing server.
+
+1. **New containers.** Certificates are now issued by `mrelay_certs`, not
+   inside the Postfix container. Start it first:
+   `make certs.start`. It reuses the certificates in `mount/letsencrypt`, so
+   nothing is issued again unless renewal is due.
+   `make web.start` is optional (see *mrelay_web* below).
+2. **Postfix restarts with new user IDs** (2501-2506). Existing queue, report,
+   key and log files are re-owned at start, nothing to do by hand.
+3. **Other services that read the certificates** (for example a web server
+   mounting `mount/letsencrypt`) need the reader group: add
+   `group_add: ["2510"]` to them, or set `MRELAY_CERTS_READER_GID` to a group
+   they already have. Private keys are now `640`, readable only by that group.
+4. **Spamhaus now rejects** listed senders (before: only logged). Check
+   `grep reject_warning mount/logs/mail.log` first; set
+   `MRELAY_POSTFIX_SPAMHAUS_MODE=warn` to keep the old behaviour.
+5. **Port 25 is published on IPv4 only** (`0.0.0.0:25`).
+6. **`tunnel_monitor` is deprecated:** `mrelay_web` serves the same OK/ERROR at
+   `https://<hostname>/status`; update your uptime monitor.
+7. **Reading logs on the host needs `sudo`** (`mount/logs` is `770`, files
+   `640`).
+
+### New: `mrelay_certs` container
+
+- Issues and renews the Let's Encrypt certificate (Cloudflare DNS-01) for the
+  domain, hostname and `MRELAY_POSTFIX_CERTBOT_EXTRA_DOMAINS`, and HTTP-01
+  certificates for `MRELAY_WEB_ACME_DOMAINS`.
+- The only container with the Cloudflare token, as a file
+  (`mount/secrets/cloudflare.ini`, written by `make certs.secret`), not an
+  environment variable. Runs as uid 2511, no capabilities, read-only.
+- Postfix and `mrelay_web` notice a new certificate by themselves and reload,
+  no restart and no signal between containers.
+- A failed renewal no longer stops Postfix: it keeps the current certificate,
+  and Postfix starts without STARTTLS if there is no certificate yet.
+- `make certs.status|list|renew|renew.dry|renew.force|logs`.
+
+### New: `mrelay_web` container (optional)
+
+- Static sites from `mount/www/sites/<host>/`, plus an optional
+  `<host>.conf` snippet per site (`MRELAY_WEB_SITES`).
+- `https://<hostname>/status`: `OK` only when Postfix runs, the relay host
+  answers and the certificates are fine (more than 14 days left).
+- The MTA-STS policy at `https://mta-sts.<domain>/.well-known/mta-sts.txt`
+  (`MRELAY_POSTFIX_MTA_STS_MODE=testing|enforce`); `make dns.mta-sts` prints
+  the DNS records (MTA-STS and TLS reporting) and compares them with what is
+  published.
+- Hardened nginx: uid 101, no capabilities, read-only, no secrets, unknown
+  hostnames get no answer, GET only, HSTS, rate limited.
+
+### Postfix: incoming mail
+
+- **Spoofing:** mail from outside that uses your domain or hostname as sender
+  is rejected (the checks were tied to one domain before).
+- **Forged `Authentication-Results`** headers that name your hostname are
+  removed before the filters and the mailbox see them.
+- **OpenDMARC** rejects messages with several addresses in `From:`.
+- **Spamhaus:** listed senders are rejected (`MRELAY_POSTFIX_SPAMHAUS_MODE`,
+  `reject` by default, `warn` to only log).
+- **Filter failure:** when OpenDKIM or OpenDMARC does not answer, senders are
+  told to retry later instead of the mail being accepted unchecked
+  (`MRELAY_POSTFIX_MILTER_DEFAULT_ACTION`, `tempfail` by default).
+- **Valid recipients:** `MRELAY_POSTFIX_RELAY_RECIPIENTS` (addresses or
+  `@domain`) rejects unknown recipients during SMTP. Empty (default): any
+  address, with a warning at start. `dmarc@`, `tlsrpt@` and `postmaster@` are
+  always accepted.
+- **Rate limits per client:** 30 connections and 30 messages per minute, 10 at
+  the same time.
+- **DMARC report mailbox:** reports over 1 MB are dropped, a folder over
+  100 MB makes senders retry later, reports are kept 90 days (was 7).
+
+### Postfix: outgoing mail
+
+- TLS when the other server offers it, also to the relay host.
+- OpenDKIM falls back to verify-only when its DNS key does not match, instead
+  of stopping.
+
+### Postfix: container
+
+- Fixed user IDs for the services (2501-2506): files on the volumes keep their
+  owner across image updates.
+- Secrets are no longer written to `/etc/environment`.
+- `master.cf` is no longer extended twice on a container restart.
+- Postfix logs through rsyslog only (`maillog_file` removed: it stopped
+  `postsuper` with a permission error).
+- Log files are not readable by other users on the host.
+- The OpenDMARC source download is checked against a SHA-256 checksum
+  (`OPENDMARC_VERSION` and `OPENDMARC_SHA256` build arguments).
+- Without a Spamhaus key, Postfix no longer fails on empty restriction
+  classes.
+
+### SSH tunnel
+
+- The public server's host key is checked: recorded on first use
+  (`mount/tunnel/known_hosts`), or pinned with
+  `MRELAY_TUNNEL_SSH_KNOWN_HOSTS`. Before, any key was accepted.
+- `make tunnel.authorized_keys` prints a restricted `authorized_keys` line:
+  the key can only open the configured forward.
+- The key's checksum is no longer logged; the entrypoint runs with bash (it
+  used bash syntax under `/bin/sh`).
+- The README recommends `GatewayPorts clientspecified` instead of `yes`.
+
+### Build and tooling
+
+- `make install.docker` downloads the install script from a fixed commit.
+- Base images pinned by digest (`mrelay_certs`, `mrelay_web`).
+
+### Tests
+
+- `make test.config`: configuration checks in throwaway containers with the
+  `example.test` domain (Postfix, certs, web, tunnel); `LIVE=1` runs the
+  Postfix checks on the running container.
+- `make test.smoke`: full start of the Postfix image, including an upgrade
+  from the old user IDs, delivery, filter failure, the DMARC mailbox limits
+  and a certificate picked up without restart.
+- `make test` (SMTP tests with swaks, no prompts; needs `MRELAY_TEST_RCPT`)
+  and `make web.test` against the live server.
+
+### New variables
+
+All optional. See the README table.
+
+`MRELAY_CERTS_READER_GID`, `MRELAY_WEB_SITES`, `MRELAY_WEB_ACME_DOMAINS`,
+`MRELAY_WEB_STATUS`, `MRELAY_WEB_BIND`, `MRELAY_WEB_HTTP_PORT`,
+`MRELAY_WEB_HTTPS_PORT`, `MRELAY_POSTFIX_MTA_STS_MODE`,
+`MRELAY_POSTFIX_SPAMHAUS_MODE`, `MRELAY_POSTFIX_MILTER_DEFAULT_ACTION`,
+`MRELAY_POSTFIX_RELAY_RECIPIENTS`, `MRELAY_TUNNEL_SSH_KNOWN_HOSTS`,
+`MRELAY_TEST_RCPT`, `MRELAY_TEST_SENDER_DOMAIN`, and the tuning intervals
+`MRELAY_CERTS_INTERVAL`, `MRELAY_CERT_WATCH_INTERVAL`,
+`MRELAY_RELAY_STATUS_INTERVAL`, `MRELAY_WEB_WATCH_INTERVAL`.
