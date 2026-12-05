@@ -1,7 +1,7 @@
 #!/bin/bash
 # Smoke test: start the full postfix image (all supervisord programs) with the
-# example.test domain, no certificate, and mounted files owned by the IDs the
-# services had before fix 13 -- like an upgrade of an existing server. Then
+# example.test domain, no certificate yet, and mounted files owned by the IDs the
+# services had before they got fixed IDs -- like an upgrade of an existing server. Then
 # deliver mail over SMTP and through local submission. No ports published,
 # nothing leaves the container except DNS lookups.
 cd "$(dirname "$0")/.." || exit 1
@@ -52,19 +52,46 @@ docker run -d --name "${NAME}" --env-file "${T}/env" \
     -v "${T}/dkim:/etc/opendkim/keys" -v "${T}/le:/etc/letsencrypt:ro" \
     "${IMG}" >/dev/null || { echo "FAIL  start"; exit 1; }
 
-# Wait up to 90s for every supervisord program to be RUNNING and for the
-# Postfix master to be up (postfix.sh runs its checks before starting it)
-for _ in $(seq 30); do
+# certificate <CN> <n>: mrelay_certs issues (n=1) or renews (n>1) a certificate
+function certificate
+{
+    docker run --rm --user 0 --entrypoint bash -v "${T}/le:/le" "${IMG}" -c "
+      set -e; mkdir -p /le/archive/example.test /le/live/example.test
+      cd /le/archive/example.test
+      openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=$1 \
+          -keyout privkey$2.pem -out fullchain$2.pem 2>/dev/null
+      ln -sfn ../../archive/example.test/fullchain$2.pem /le/live/example.test/fullchain.pem
+      ln -sfn ../../archive/example.test/privkey$2.pem /le/live/example.test/privkey.pem"
+}
+# wait_postfix <seconds>: until the Postfix master is up
+function wait_postfix
+{
+    for _ in $(seq $(($1 / 3))); do
+        sleep 3; in_box 'postfix status' >/dev/null 2>&1 && return 0
+    done; return 1
+}
+
+# No certificate yet: Postfix must not accept mail in clear text
+sleep 20
+check "no certificate: Postfix not started, port 25 closed" \
+    bash -c "! docker exec ${NAME} bash -c 'postfix status || (echo > /dev/tcp/127.0.0.1/25)'"
+check "no certificate: the reason is logged" \
+    in_box 'grep -q "no readable certificate" /var/log/supervisord/postfix.log'
+
+# mrelay_certs issues it: Postfix starts by itself, with STARTTLS
+certificate mx.example.test 1
+check "certificate issued: Postfix starts within 60s, no restart" wait_postfix 60
+check "STARTTLS offered" in_box '[ "$(postconf -h smtpd_tls_security_level)" = may ]'
+
+# Wait up to 60s for every supervisord program to be RUNNING
+for _ in $(seq 20); do
     sleep 3
-    in_box 'supervisorctl status' 2>/dev/null | grep -qv RUNNING && continue
-    in_box 'postfix status' >/dev/null 2>&1 && break
+    in_box 'supervisorctl status' 2>/dev/null | grep -qv RUNNING || break
 done
 
 check "all supervisord programs RUNNING" bash -c "! docker exec ${NAME} supervisorctl status | grep -v RUNNING"
 check "OpenDKIM falls back to verify-only without a DNS key" \
     in_box 'grep -q "^Mode v$" /etc/opendkim.conf'
-check "Postfix runs without a certificate (STARTTLS off)" \
-    in_box '[ "$(postconf -h smtpd_tls_security_level)" = none ]'
 check "SMTP delivery works" \
     in_box 'sendemail -q -s 127.0.0.1:25 -f root@localhost -t root@localhost -u smoke -m smoke -o tls=no'
 check "local submission works (set-gid postdrop)" \
@@ -80,7 +107,7 @@ check "filter back: delivery works again" in_box '
     for i in 1 2 3 4 5; do sleep 2
         sendemail -q -s 127.0.0.1:25 -f root@localhost -t root@localhost -u up -m up -o tls=no && exit 0
     done; exit 1'
-# Fix 7: the DMARC report mailbox
+# The DMARC report mailbox limits
 check "report to dmarc@ saved through Postfix" in_box '
     sendemail -q -s 127.0.0.1:25 -f root@localhost -t dmarc@example.test -u report -m report -o tls=no
     for i in 1 2 3 4 5; do sleep 2; ls /var/spool/postfix/opendmarc/*_dmarc.eml >/dev/null 2>&1 && exit 0; done; exit 1'
@@ -97,20 +124,20 @@ check "old-ID queue, report and log files were re-owned" \
     in_box '[ -z "$(find /var/spool/postfix /var/log /etc/opendkim -xdev \( -uid 101 -o -uid 102 -o -uid 103 -o -uid 105 \) -print -quit)" ]'
 check "configuration checks pass on the running container" in_box '/test-config.sh'
 
-# mrelay_certs issues a certificate later: cert-watch must enable STARTTLS
-# and reload Postfix, without a restart
-docker run --rm --user 0 --entrypoint bash -v "${T}/le:/le" "${IMG}" -c '
-  set -e; mkdir -p /le/archive/example.test /le/live/example.test
-  cd /le/archive/example.test
-  openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=mx.example.test \
-      -keyout privkey1.pem -out fullchain1.pem 2>/dev/null
-  ln -s ../../archive/example.test/fullchain1.pem /le/live/example.test/fullchain.pem
-  ln -s ../../archive/example.test/privkey1.pem /le/live/example.test/privkey.pem'
+# Renewal: the new certificate is used without a restart (cert-watch reload)
+certificate renewed.example.test 2
 sleep 15
-check "new certificate picked up: STARTTLS on, no restart" \
-    in_box '[ "$(postconf -h smtpd_tls_security_level)" = may ] && [ "$(supervisorctl status postfix | grep -c RUNNING)" = 1 ]'
+check "renewed certificate served, no restart" \
+    in_box 'echo QUIT | timeout 10 openssl s_client -starttls smtp -connect 127.0.0.1:25 -servername mx.example.test 2>/dev/null | grep -q "CN *= *renewed.example.test"'
+
+# The key disappears (volume or permission mistake): Postfix stops; back: it starts again
+docker run --rm --user 0 --entrypoint mv -v "${T}/le:/le" "${IMG}" /le/archive/example.test/privkey2.pem /le/archive/example.test/privkey2.pem.away
+sleep 15
+check "certificate lost: Postfix stopped" bash -c "! docker exec ${NAME} postfix status"
+docker run --rm --user 0 --entrypoint mv -v "${T}/le:/le" "${IMG}" /le/archive/example.test/privkey2.pem.away /le/archive/example.test/privkey2.pem
+check "certificate back: Postfix started again" wait_postfix 60
 check "STARTTLS handshake works" \
-    in_box 'echo QUIT | timeout 10 openssl s_client -starttls smtp -connect 127.0.0.1:25 -servername mx.example.test 2>/dev/null | grep -q "CN *= *mx.example.test"'
+    in_box 'echo QUIT | timeout 10 openssl s_client -starttls smtp -connect 127.0.0.1:25 -servername mx.example.test 2>/dev/null | grep -q "CN *= *renewed.example.test"'
 
 echo
 if [ "${failed}" -eq 0 ]; then echo "ALL PASSED"; else echo "${failed} FAILED"; fi

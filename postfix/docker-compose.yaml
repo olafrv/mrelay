@@ -15,7 +15,7 @@ services:
       # Certificates are issued by mrelay_certs: no Cloudflare token here
       MRELAY_POSTFIX_CERTBOT_CF_API_KEY: ""
     ports:
-      # IPv4 only (fix B): Postfix speaks IPv4, and Docker would forward IPv6
+      # IPv4 only: Postfix speaks IPv4, and Docker would forward IPv6
       # clients from its bridge address, which is exempt from the checks
       - "0.0.0.0:25:25"
     volumes:

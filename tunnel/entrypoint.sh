@@ -10,10 +10,11 @@ function log
 # SSH complains if wrong permissions on used files
 chmod 600 /id_rsa.pem
 
-# Fix 14: check the server's host key. With MRELAY_TUNNEL_SSH_KNOWN_HOSTS (a
-# pinned known_hosts file) any other key is refused, even on the first
-# connection. Without it, the first key seen is recorded in
-# mount/tunnel/known_hosts and a later change is refused.
+# Check the server's host key, or anyone answering at the server's address
+# (DNS or network takeover) receives the forwarded mail. With
+# MRELAY_TUNNEL_SSH_KNOWN_HOSTS (a pinned known_hosts file) any other key is
+# refused, even on the first connection. Without it, the first key seen is
+# recorded in mount/tunnel/known_hosts and a later change is refused.
 if [ -s /known_hosts.pinned ]
 then
     log "Host key: pinned (MRELAY_TUNNEL_SSH_KNOWN_HOSTS)"

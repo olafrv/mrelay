@@ -9,9 +9,19 @@ MRELAY_TLS_DIR="/etc/letsencrypt/live/${MRELAY_POSTFIX_DOMAIN}"
 
 # Point Postfix at the certificate when it exists, otherwise run without
 # STARTTLS until it appears (cert-watch.sh calls this again on every change).
+# STARTTLS is required by default: without a certificate Postfix does not
+# accept mail (port 25 closed, senders retry later) instead of accepting it in
+# clear text. MRELAY_POSTFIX_REQUIRE_TLS=0 allows running without one.
+function tls_required { [ "${MRELAY_POSTFIX_REQUIRE_TLS:-1}" != "0" ]; }
+
+function tls_ready
+{
+    [ -r "${MRELAY_TLS_DIR}/fullchain.pem" ] && [ -r "${MRELAY_TLS_DIR}/privkey.pem" ]
+}
+
 function configure_tls
 {
-    if [ -r "${MRELAY_TLS_DIR}/fullchain.pem" ] && [ -r "${MRELAY_TLS_DIR}/privkey.pem" ]
+    if tls_ready
     then
         postconf -e "smtpd_tls_cert_file=${MRELAY_TLS_DIR}/fullchain.pem"
         postconf -e "smtpd_tls_key_file=${MRELAY_TLS_DIR}/privkey.pem"

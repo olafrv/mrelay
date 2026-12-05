@@ -1,5 +1,5 @@
 #!/bin/bash
-# L1 checks for mrelay_tunnel (fix 14), against a throwaway SSH server on a
+# L1 checks for mrelay_tunnel (host key, restricted key), against a throwaway SSH server on a
 # private Docker network. Nothing is published on the host.
 cd "$(dirname "$0")/.." || exit 1
 

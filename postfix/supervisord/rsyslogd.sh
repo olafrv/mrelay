@@ -10,8 +10,8 @@ fi
 sed -i '/imklog/s/^/#/' /etc/rsyslog.conf
 
 # Require for syslog to save logs to /var/log (group write: rsyslog runs as
-# syslog and creates new files after rotation). Fix 12: no access for others,
-# mail logs contain addresses and IPs.
+# syslog and creates new files after rotation). No access for other users on
+# the host: mail logs contain addresses and IPs.
 chown root:syslog /var/log
 chmod 770 /var/log
 find /var/log -type f -perm /o=rwx -exec chmod o-rwx {} +

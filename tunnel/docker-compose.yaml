@@ -13,6 +13,6 @@ services:
       MRELAY_POSTFIX_SPAMHAUS_KEY: ""
     volumes:
       - ${MRELAY_TUNNEL_SSH_KEY}:/id_rsa.pem
-      # Server host key (fix 14): recorded on first use, or pinned
+      # Server host key: recorded on first use, or pinned
       - ../mount/tunnel:/state
       - ${MRELAY_TUNNEL_SSH_KNOWN_HOSTS:-/dev/null}:/known_hosts.pinned:ro

@@ -40,18 +40,18 @@ check "every restriction class has a definition" bash -c '
         [ -n "$(postconf -h "$c" 2>/dev/null)" ] || exit 1
     done'
 
-echo "== A. Anti-spoofing list comes from the configuration"
+echo "== Anti-spoofing list comes from the configuration"
 m=/etc/postfix/access_sender_no_spoofing
 check "domain is rejected as sender" bash -c "postmap -q '${D}' hash:${m} | grep -q '^REJECT'"
 check "hostname is rejected as sender" bash -c "postmap -q '${H}' hash:${m} | grep -q '^REJECT'"
 check "list has exactly these 2 entries" equals 2 bash -c "grep -c . ${m}"
 
-echo "== 1. No secrets in world-readable places"
+echo "== No secrets in world-readable places"
 check "/etc/environment has no MRELAY_ values" bash -c '! grep -q MRELAY_ /etc/environment'
 check "container has no Cloudflare token" test -z "${MRELAY_POSTFIX_CERTBOT_CF_API_KEY}"
 check "no leftover /cloudflare.ini" test ! -e /cloudflare.ini
 
-echo "== 2. Forged Authentication-Results are removed"
+echo "== Forged Authentication-Results are removed"
 hc=regexp:/etc/postfix/header_checks
 check "header_checks is enabled" equals "${hc}" postconf -h header_checks
 check "removes AR claiming ${H}" \
@@ -65,7 +65,7 @@ check "keeps AR from a longer name (${H}.evil.test)" \
 check "OpenDMARC rejects multi-address From" \
     grep -qE '^RejectMultiValueFrom +true' /etc/opendmarc/opendmarc.conf
 
-echo "== 4. Spamhaus mode (${MRELAY_POSTFIX_SPAMHAUS_MODE:-reject})"
+echo "== Spamhaus mode (${MRELAY_POSTFIX_SPAMHAUS_MODE:-reject})"
 if [ "${MRELAY_POSTFIX_SPAMHAUS_MODE:-reject}" = reject ]; then
     check "no Spamhaus check wrapped in warn_if_reject" \
         equals 0 bash -c "grep -c 'warn_if_reject reject_spamhaus' /etc/postfix/main.cf"
@@ -76,11 +76,11 @@ fi
 check "the 3 Spamhaus classes are still in the restrictions" \
     equals 3 bash -c "postconf -n | grep -E '^smtpd_(client|helo|sender)_restrictions' | grep -c reject_spamhaus_"
 
-echo "== 5. Filter-failure action"
+echo "== Filter-failure action"
 check "milter_default_action is ${MRELAY_POSTFIX_MILTER_DEFAULT_ACTION:-tempfail}" \
     equals "${MRELAY_POSTFIX_MILTER_DEFAULT_ACTION:-tempfail}" postconf -h milter_default_action
 
-echo "== 6. Relay recipients"
+echo "== Relay recipients"
 if [ -n "${MRELAY_POSTFIX_RELAYHOST}" ] && [ -n "${MRELAY_POSTFIX_RELAY_RECIPIENTS}" ]; then
     rr=hash:/etc/postfix/relay_recipients
     check "relay_recipient_maps is set" equals "${rr}" postconf -h relay_recipient_maps
@@ -94,28 +94,28 @@ else
     check "no recipient list: relay_recipient_maps unset" equals "" postconf -h relay_recipient_maps
 fi
 
-echo "== 7. DMARC report mailbox limits"
+echo "== DMARC report mailbox limits"
 check "report save script has the size and folder limits" \
     bash -c "grep -q 'exit 75' /etc/postfix/dmarc_mail_save.sh && grep -q 'over 1 MB' /etc/postfix/dmarc_mail_save.sh"
 check "reports kept 90 days" grep -q -- '-mtime +90' /etc/cron.d/opendmarc-clean-up
 
-echo "== 8. Rate limits"
+echo "== Rate limits"
 check "connection rate 30/min" equals 30 postconf -h smtpd_client_connection_rate_limit
 check "message rate 30/min" equals 30 postconf -h smtpd_client_message_rate_limit
 check "10 connections per client" equals 10 postconf -h smtpd_client_connection_count_limit
 
-echo "== 9. Outgoing TLS"
+echo "== Outgoing TLS"
 check "smtp_tls_security_level = may" equals may postconf -h smtp_tls_security_level
 check "CA path set" equals /etc/ssl/certs postconf -h smtp_tls_CApath
 
-echo "== 12. Log permissions"
+echo "== Log permissions"
 if pgrep -x rsyslogd >/dev/null; then   # set up by rsyslogd.sh at start
     check "/var/log is 770 root:syslog" equals "770 root:syslog" stat -c '%a %U:%G' /var/log
     check "no log file readable by others" bash -c '[ -z "$(find /var/log -type f -perm /o=r -print -quit)" ]'
 fi
 check "rsyslog creates files 0640" grep -q '^\$FileCreateMode 0640' /etc/rsyslog.conf
 
-echo "== 13. Fixed service IDs"
+echo "== Fixed service IDs"
 check "postfix uid 2501"     uid_is postfix 2501
 check "postdrop gid 2502"    gid_is postdrop 2502
 check "opendkim uid 2503"    uid_is opendkim 2503
@@ -128,7 +128,13 @@ check "no files left with an old service ID" \
 check "postqueue/postdrop keep set-gid postdrop" \
     bash -c 'for f in /usr/sbin/postqueue /usr/sbin/postdrop; do [ -g "$f" ] && [ "$(stat -c %G "$f")" = postdrop ] || exit 1; done'
 
-echo "== C/D. Certificates come from mrelay_certs"
+echo "== STARTTLS required"
+check "postfix.sh waits for a certificate unless MRELAY_POSTFIX_REQUIRE_TLS=0" \
+    grep -q 'tls_required && ! tls_ready' /supervisord/postfix.sh
+check "cert-watch stops Postfix when the certificate disappears" \
+    grep -q 'supervisorctl stop postfix' /supervisord/cert-watch.sh
+
+echo "== Certificates come from mrelay_certs"
 check "certbot is not installed" bash -c '! command -v certbot'
 check "no certbot cron job" test ! -e /etc/cron.d/certbot
 check "relay-status is a supervisord program" grep -q '^\[program:relay-status\]' /etc/supervisor/supervisord.conf

@@ -14,7 +14,8 @@ RUN apt-get update \
 
 FROM base AS opendmarc
 
-# Fix 15: the version and its tarball checksum change together
+# The download is checked, so a changed tarball cannot get into the image.
+# The version and its checksum change together.
 ARG OPENDMARC_VERSION=1-4-2
 ARG OPENDMARC_SHA256=ee1dcdd158fd5fd2b16de2b86980c4a4be60a070641ca19591a713da4e4008bb
 ENV DEBIAN_FRONTEND=noninteractive

@@ -22,9 +22,10 @@ log "Setting up Postfix..."
 # Overwrite main.cf with template postfix-main.conf
 cp /etc/postfix/postfix-main.conf /etc/postfix/main.cf
 
-# Fix 4: Spamhaus listings are rejected (default) or only logged ("warn",
-# reject_warning in mail.log). The template has every Spamhaus check wrapped
-# in warn_if_reject; "reject" removes that prefix.
+# Spamhaus: senders on the blocklists are rejected (default) or only logged
+# ("warn", reject_warning in mail.log). Only logging lets known spam sources
+# through. The template has every Spamhaus check wrapped in warn_if_reject;
+# "reject" removes that prefix.
 spamhaus_mode="${MRELAY_POSTFIX_SPAMHAUS_MODE:-reject}"
 case "${spamhaus_mode}" in
     reject) sed -i 's/warn_if_reject reject_spamhaus_/reject_spamhaus_/' /etc/postfix/main.cf ;;
@@ -61,7 +62,9 @@ else
     postconf -e "relay_domains = $pubdoms" # authorized relays
     postconf -e 'relayhost = $MRELAY_POSTFIX_RELAYHOST'
 
-    # Fix 6: accept only known recipients, rejected during the SMTP
+    # Accept only known recipients. Without a list every address is
+    # accepted and relayed, and spam to invented addresses ends as bounces
+    # from the home server. Unknown ones are rejected during the SMTP
     # conversation (no bounce later). "@domain" accepts the whole domain.
     # mrelay's own mailboxes and postmaster@ (RFC 5321) are always added.
     if [ -n "${MRELAY_POSTFIX_RELAY_RECIPIENTS}" ]
@@ -163,7 +166,8 @@ mkdir -p ${dmarc_reports_dir}
 chmod 770 ${dmarc_reports_dir}
 chown -R opendmarc:opendmarc ${dmarc_reports_dir}
 
-# Fix 7: limits, so that mail to dmarc@ cannot fill the disk.
+# Limits for the DMARC report mailbox: anyone can send mail to dmarc@, and
+# every message is saved to disk, so without limits it can fill the disk.
 #  - message over 1 MB: dropped and logged, exit 0 (an error would bounce to
 #    a possibly forged sender: backscatter). Real reports are small.
 #  - folder over 100 MB: exit 75 (EX_TEMPFAIL), Postfix keeps and retries it.
@@ -204,8 +208,10 @@ EOF
 postmap /etc/postfix/dmarc_transport_map
 postconf -e "transport_maps = hash:/etc/postfix/dmarc_transport_map"
 
-# Fix 2: remove Authentication-Results headers that claim to come from this
-# server (RFC 8601 section 5); only our own milters may add them. header_checks
+# Remove Authentication-Results headers that claim to come from this server
+# (RFC 8601 section 5): a sender can add a fake "dkim=pass spf=pass" in our
+# name, which OpenDMARC and mail clients would trust. Only our own milters
+# may add them. header_checks
 # runs in cleanup before the milters see the message, so neither OpenDMARC nor
 # the final mailbox see forged ones. Headers added by the milters themselves
 # are not checked (milter_header_checks is not set).
@@ -214,8 +220,9 @@ printf '/^Authentication-Results:[[:space:]]*%s([[:space:];]|$)/ IGNORE\n' "${ho
     > /etc/postfix/header_checks
 postconf -e "header_checks = regexp:/etc/postfix/header_checks"
 
-# Fix 5: when OpenDKIM or OpenDMARC does not answer, tell senders to retry
-# later (tempfail, default) instead of accepting the mail unchecked (accept)
+# When OpenDKIM or OpenDMARC does not answer, tell senders to retry later
+# (tempfail, default). With "accept", a crashed filter lets spoofed mail in
+# unchecked.
 milter_action="${MRELAY_POSTFIX_MILTER_DEFAULT_ACTION:-tempfail}"
 case "${milter_action}" in
     tempfail|accept|reject|quarantine) ;;
@@ -249,6 +256,24 @@ if [ "${MRELAY_RENDER_ONLY}" = "1" ]
 then
     log "Render only: Postfix configured, not starting"
     exit 0
+fi
+
+# Do not accept mail in clear text: wait (port 25 closed) until mrelay_certs
+# provides a readable certificate
+if tls_required && ! tls_ready
+then
+    waited=0
+    while ! tls_ready
+    do
+        if [ $((waited % 300)) -eq 0 ]
+        then
+            log "ERROR: no readable certificate in ${MRELAY_TLS_DIR}: Postfix not started, waiting (MRELAY_POSTFIX_REQUIRE_TLS=0 to run without STARTTLS)"
+        fi
+        sleep 10
+        waited=$((waited + 10))
+    done
+    log "Certificate found after ${waited}s"
+    configure_tls
 fi
 
 # postfix/postfix-script: fatal: Postfix integrity check failed!

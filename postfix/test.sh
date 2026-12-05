@@ -40,7 +40,7 @@ function expect  # accept|reject, description, swaks arguments...
 echo "== Relay and spoofing"
 expect reject "outsider spoofing root@localhost" \
     --from root@localhost --to root@localhost
-expect reject "outsider using our own domain as envelope sender (fix A)" \
+expect reject "outsider using our own domain as envelope sender" \
     --from "postmaster@${D}" --to "${RCPT}"
 expect reject "open relay to an outside domain" \
     --from "test@${SENDER_DOMAIN:-example.org}" --to postmaster@example.com

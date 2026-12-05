@@ -27,7 +27,9 @@ Read these before deploying to an existing server.
 5. **Port 25 is published on IPv4 only** (`0.0.0.0:25`).
 6. **`tunnel_monitor` is deprecated:** `mrelay_web` serves the same OK/ERROR at
    `https://<hostname>/status`; update your uptime monitor.
-7. **Reading logs on the host needs `sudo`** (`mount/logs` is `770`, files
+7. **Postfix needs a certificate to start.** Run `make certs.start` first;
+   until the certificate is readable, port 25 stays closed.
+8. **Reading logs on the host needs `sudo`** (`mount/logs` is `770`, files
    `640`).
 
 ### New: `mrelay_certs` container
@@ -41,7 +43,11 @@ Read these before deploying to an existing server.
 - Postfix and `mrelay_web` notice a new certificate by themselves and reload,
   no restart and no signal between containers.
 - A failed renewal no longer stops Postfix: it keeps the current certificate,
-  and Postfix starts without STARTTLS if there is no certificate yet.
+  and with no certificate at all Postfix waits instead of crashing.
+- **STARTTLS is required:** Postfix does not accept mail without a readable
+  certificate (port 25 closed, senders retry later; `/status` shows ERROR),
+  and stops if the certificate becomes unreadable.
+  `MRELAY_POSTFIX_REQUIRE_TLS=0` allows running without STARTTLS.
 - `make certs.status|list|renew|renew.dry|renew.force|logs`.
 
 ### New: `mrelay_web` container (optional)
@@ -133,6 +139,7 @@ All optional. See the README table.
 `MRELAY_WEB_STATUS`, `MRELAY_WEB_BIND`, `MRELAY_WEB_HTTP_PORT`,
 `MRELAY_WEB_HTTPS_PORT`, `MRELAY_POSTFIX_MTA_STS_MODE`,
 `MRELAY_POSTFIX_SPAMHAUS_MODE`, `MRELAY_POSTFIX_MILTER_DEFAULT_ACTION`,
+`MRELAY_POSTFIX_REQUIRE_TLS`,
 `MRELAY_POSTFIX_RELAY_RECIPIENTS`, `MRELAY_TUNNEL_SSH_KNOWN_HOSTS`,
 `MRELAY_TEST_RCPT`, `MRELAY_TEST_SENDER_DOMAIN`, and the tuning intervals
 `MRELAY_CERTS_INTERVAL`, `MRELAY_CERT_WATCH_INTERVAL`,

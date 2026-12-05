@@ -60,6 +60,7 @@ Create the `.env` file `VARIABLE=VALUE` even if empty `VARIABLE=` with the varia
 | MRELAY_POSTFIX_CERTBOT_FLAG        | e.g. `--dry-run` or empty            | Additional flags for Certbot.                                     |
 | MRELAY_POSTFIX_CERTBOT_EXTRA_DOMAINS | e.g. `static.example.com` or empty | Additional space-separated domains for the same certificate. |
 | MRELAY_POSTFIX_SPAMHAUS_KEY        | See *References* for details         | Spamhaus Data Query Service (DQS) key for RBL rejection.          |
+| MRELAY_POSTFIX_REQUIRE_TLS         | `1` (default) or `0`                 | `1`: Postfix does not accept mail without a certificate (port 25 closed, senders retry). `0`: runs without STARTTLS. |
 | MRELAY_POSTFIX_MILTER_DEFAULT_ACTION | `tempfail` (default) or `accept`   | When OpenDKIM/OpenDMARC fail: senders retry later, or mail is accepted unchecked. |
 | MRELAY_POSTFIX_RELAY_RECIPIENTS    | `me@example.com @sub.example.com` or empty | Relay MX: only these recipients are accepted (others get 550). `dmarc@`, `tlsrpt@`, `postmaster@` are always added. Empty: any address. |
 | MRELAY_POSTFIX_SPAMHAUS_MODE       | `reject` (default) or `warn`         | `warn` only logs listed senders (`reject_warning` in mail.log).   |
@@ -103,8 +104,11 @@ systemctl restart ssh       # or service ssh restart (apply previous changes)
 
 ### Certificates (mrelay_certs)
 
-Start it before (or together with) Postfix. Postfix starts without STARTTLS
-if no certificate exists yet, and enables it within 5 minutes of issuance.
+Start it before (or together with) Postfix. Postfix does not accept mail
+until a certificate exists (port 25 stays closed, senders retry later), and
+starts within 10 seconds of issuance. If the certificate becomes unreadable
+later, Postfix stops within 5 minutes and starts again when it is back.
+`MRELAY_POSTFIX_REQUIRE_TLS=0` runs without STARTTLS instead.
 
 ```bash
 make certs.start            # writes mount/secrets/cloudflare.ini from .env, starts the container
@@ -243,6 +247,7 @@ What the Postfix container does, and the variable to change it:
 | Outgoing mail (also to the relay host) | TLS when offered | - |
 | Reports to `dmarc@<domain>` | saved in `mount/postfix/opendmarc/` for 90 days; over 1 MB dropped; folder over 100 MB: retried later | - |
 | Port 25 | IPv4 only | - |
+| No readable certificate (first start, or lost later) | Postfix not running, port 25 closed, `/status` ERROR | `MRELAY_POSTFIX_REQUIRE_TLS=0` |
 
 Containers run with fixed user IDs (2501-2511), secrets only where needed
 (the Cloudflare token only in `mrelay_certs`), and log files are not readable

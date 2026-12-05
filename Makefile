@@ -295,5 +295,6 @@ test:
 
 install.docker:
 	# If you don't have it (latest docker official version)
-	# Pinned to a reviewed commit (fix 15); update the hash deliberately
+	# Pinned to a reviewed commit: a change on main cannot run here unseen;
+	# update the hash deliberately
 	bash -c "$(curl -fsSL https://raw.githubusercontent.com/olafrv/my_collections/df470fea8c5b6a4af1086a31781ffe7f22bffdc8/scripts/bash/install-docker.sh)"
