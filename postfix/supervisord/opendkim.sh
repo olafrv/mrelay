@@ -54,8 +54,16 @@ chown -R opendkim:opendkim ${DKIM_ETCDIR}
 chown opendkim:opendkim ${DKIM_CONFIG}
 
 chmod 600 ${DKIM_KEYFILE}
-opendkim-testkey -d ${DKIM_DOMAIN} -s ${DKIM_SELECTOR} -x ${DKIM_CONFIG} -vvv
-if [ $? -ne 0 ]
+
+if [ "${MRELAY_RENDER_ONLY}" = "1" ]
+then
+    log "Render only: skipping DKIM key test and start"
+    exit 0
+fi
+
+# Tested inside "if": with "set -e" a failed test used to stop the script
+# (and OpenDKIM) instead of falling back to verify-only mode
+if ! opendkim-testkey -d ${DKIM_DOMAIN} -s ${DKIM_SELECTOR} -x ${DKIM_CONFIG} -vvv
 then
     log "ERROR: DKIM key test failed for '${DKIM_DOMAIN}' selector '${DKIM_SELECTOR}'"
     echo "Mode v" >> ${DKIM_CONFIG}

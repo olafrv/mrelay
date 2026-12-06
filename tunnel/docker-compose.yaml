@@ -8,5 +8,11 @@ services:
     restart: always
     env_file:
       - ../.env
+    environment:   # secrets of the other containers are not needed here
+      MRELAY_POSTFIX_CERTBOT_CF_API_KEY: ""
+      MRELAY_POSTFIX_SPAMHAUS_KEY: ""
     volumes:
       - ${MRELAY_TUNNEL_SSH_KEY}:/id_rsa.pem
+      # Server host key: recorded on first use, or pinned
+      - ../mount/tunnel:/state
+      - ${MRELAY_TUNNEL_SSH_KNOWN_HOSTS:-/dev/null}:/known_hosts.pinned:ro

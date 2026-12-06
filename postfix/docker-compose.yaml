@@ -11,14 +11,21 @@ services:
     restart: always
     env_file:
       - ../.env
+    environment:
+      # Certificates are issued by mrelay_certs: no Cloudflare token here
+      MRELAY_POSTFIX_CERTBOT_CF_API_KEY: ""
     ports:
-      - "25:25"
+      # IPv4 only: Postfix speaks IPv4, and Docker would forward IPv6
+      # clients from its bridge address, which is exempt from the checks
+      - "0.0.0.0:25:25"
     volumes:
       # Postfix chroot directory (required)
       - ../mount/postfix:/var/spool/postfix
-      # Let's Encrypt certificates (required)
-      - ../mount/letsencrypt:/etc/letsencrypt
+      # Let's Encrypt certificates, issued by mrelay_certs (read-only)
+      - ../mount/letsencrypt:/etc/letsencrypt:ro
       # DKIM private keys (required)
       - ../mount/opendkim/keys:/etc/opendkim/keys
+      # Relay status for mrelay_web's /status page
+      - ../mount/status/relay:/srv/status
       # Logs for audit purposes (optional)
       - ../mount/logs:/var/log

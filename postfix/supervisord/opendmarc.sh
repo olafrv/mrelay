@@ -23,6 +23,10 @@ SyslogFacility              mail
 Socket                      inet:9030@localhost
 UserID                      opendmarc:opendmarc
 TrustedAuthservIDs          ${MRELAY_POSTFIX_HOSTNAME}
+RejectMultiValueFrom        true
+# Organizational domains (relaxed alignment, e.g. example.co.uk): the current
+# list from publicsuffix.org, refreshed nightly by opendmarc-psl.sh
+PublicSuffixList            /run/opendmarc/public_suffix_list.dat
 MilterDebug                 4
 EOF
 
@@ -35,9 +39,16 @@ echo "
 
 echo "
 # OpenDMARC Clean Up Older Reports
-0 2 * * * root find /var/spool/postfix/opendmarc/ -type f -mtime +7 -delete >/dev/null 2>&1
+0 2 * * * root find /var/spool/postfix/opendmarc/ -type f -mtime +90 -delete >/dev/null 2>&1
 " > /etc/cron.d/opendmarc-clean-up
 
+if [ "${MRELAY_RENDER_ONLY}" = "1" ]
+then
+    log "Render only: not starting"
+    exit 0
+fi
+
+install -d -o opendmarc -g opendmarc /run/opendmarc
 log "Initializing Public Suffix List..."
 /supervisord/opendmarc-psl.sh
 

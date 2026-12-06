@@ -1,0 +1,38 @@
+services:
+  certs:
+    image: ${DOCKER_REGISTRY}/mrelay_certs:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: mrelay_certs
+    restart: always
+    # sh as PID 1 ignores SIGTERM; tini forwards it.
+    init: true
+    user: "2511:2511"
+    # Group that readers (postfix, web, ...) use to read certificates/keys
+    group_add:
+      - "${MRELAY_CERTS_READER_GID:-2510}"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    env_file:
+      - ../.env
+    environment:
+      # Only the mounted file below carries the token, never the environment
+      MRELAY_POSTFIX_CERTBOT_CF_API_KEY: ""
+      MRELAY_POSTFIX_SPAMHAUS_KEY: ""
+    volumes:
+      - ../mount/letsencrypt:/etc/letsencrypt
+      - ../mount/logs/letsencrypt:/var/log/letsencrypt
+      - ../mount/secrets/cloudflare.ini:/run/secrets/cloudflare.ini:ro
+      - ../mount/www/acme:/srv/www/acme
+      - ../mount/status/certs:/srv/status
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

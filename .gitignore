@@ -3,10 +3,15 @@ mount/postfix/**
 mount/letsencrypt/**
 mount/opendkim/**
 mount/logs/**
+mount/secrets/
+mount/status/
+mount/www/
+mount/tunnel/
 
 # Environment
 .env
 *.env
+!test/example.test.env
 
 # Backups
 *.tar
@@ -14,3 +19,4 @@ mount/logs/**
 
 # SSH keys
 *id_rsa*
+
