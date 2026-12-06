@@ -42,9 +42,9 @@ done
 if [ "${MRELAY_WEB_STATUS:-1}" = 1 ]; then
     check "/status is OK" bash -c "curl -s -m 10 \"\$@\" --resolve $H:${HTTPS}:127.0.0.1 https://$H:${HTTPS}/status | grep -qE ' OK$'" _ "${AUTH[@]}"
     if [ -n "${TOKEN}" ]; then
-        check "/status without the header is 404" bash -c "[ \"\$(curl -s -m 10 --resolve $H:${HTTPS}:127.0.0.1 -o /dev/null -w '%{http_code}' https://$H:${HTTPS}/status)\" = 404 ]"
+        check "/status without the header: 200, empty page" bash -c "[ \"\$(curl -s -m 10 --resolve $H:${HTTPS}:127.0.0.1 -o /dev/null -w '%{http_code} %{size_download}' https://$H:${HTTPS}/status)\" = '200 0' ]"
     fi
-    check "$H/ is 404" bash -c "[ \"\$(curl -s -m 10 --resolve $H:${HTTPS}:127.0.0.1 -o /dev/null -w '%{http_code}' https://$H:${HTTPS}/)\" = 404 ]"
+    check "$H/: 200, empty page" bash -c "[ \"\$(curl -s -m 10 --resolve $H:${HTTPS}:127.0.0.1 -o /dev/null -w '%{http_code} %{size_download}' https://$H:${HTTPS}/)\" = '200 0' ]"
 fi
 if [ -n "${MRELAY_POSTFIX_MTA_STS_MODE:-}" ]; then
     check "MTA-STS policy served, matches the container" bash -c \

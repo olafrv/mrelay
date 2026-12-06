@@ -6,7 +6,11 @@ the next tag.
 
 ## Unreleased
 
-Nothing yet.
+### mrelay_web
+
+- The mail hostname answers every request with `200` and an empty page
+  (before: 404), so scanners learn nothing. `/status` without the right
+  `Authorization` header gets exactly the same answer (before: 404).
 
 ## v3.0.1 (2026-12-06): documentation
 

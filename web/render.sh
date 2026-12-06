@@ -86,9 +86,12 @@ done
 if [ -n "$STATUS_TOKEN" ]; then
     echo "$STATUS_TOKEN" | grep -qE '^[A-Za-z0-9_-]{16,}$' || \
         die "MRELAY_WEB_STATUS_TOKEN must be at least 16 characters: letters, digits, - or _ (openssl rand -hex 16)"
-    # Without the header (or with a wrong token): 404, like any missing page
-    STATUS_AUTH="if (\$http_authorization != \"Bearer $STATUS_TOKEN\") { return 404; }"
+    # Without the header (or with a wrong token): the same empty page as every
+    # other path on the mail hostname, so /status cannot be told apart
+    STATUS_MAP="map \$http_authorization \$mrelay_status_ok { \"Bearer $STATUS_TOKEN\" 1; default 0; }"
+    STATUS_AUTH="if (\$mrelay_status_ok = 0) { rewrite ^ /mrelay-blank last; }"
 else
+    STATUS_MAP=
     STATUS_AUTH=
     [ "$STATUS" = "1" ] && log "WARNING: /status is public and shows error reasons (internal names); set MRELAY_WEB_STATUS_TOKEN"
 fi
@@ -124,6 +127,7 @@ limit_req_zone \$binary_remote_addr zone=mrelay:10m rate=10r/s;
 limit_req zone=mrelay burst=10 nodelay;
 ssl_protocols TLSv1.2 TLSv1.3;
 ssl_session_cache shared:mrelay_tls:1m;
+$STATUS_MAP
 
 # Unknown hostnames: no answer on HTTP, TLS handshake refused on HTTPS
 server {
@@ -180,7 +184,8 @@ cat <<EOF
         add_header Cache-Control no-store always;
         alias $RUN/status.txt;
     }
-    location / { return 404; }
+    # Every other path: 200 with an empty page (bots learn nothing)
+    location / { default_type text/html; return 200 ""; }
 }
 EOF
 fi
