@@ -77,8 +77,21 @@ check "no secrets in the environment" bash -c "! docker exec ${NAME} env | grep 
 
 check "site 200 with HSTS and nosniff" bash -c \
     "docker exec ${NAME} curl -sk -D- -o /dev/null --resolve www.example.test:8443:127.0.0.1 https://www.example.test:8443/ | tr -d '\r' | grep -q '^HTTP/1.1 200' && docker exec ${NAME} curl -sk -D- -o /dev/null --resolve www.example.test:8443:127.0.0.1 https://www.example.test:8443/ | grep -qi '^strict-transport-security' && docker exec ${NAME} curl -sk -D- -o /dev/null --resolve www.example.test:8443:127.0.0.1 https://www.example.test:8443/ | grep -qi '^x-content-type-options: nosniff'"
-check "no nginx version in Server header" bash -c \
-    "docker exec ${NAME} curl -sk -D- -o /dev/null --resolve www.example.test:8443:127.0.0.1 https://www.example.test:8443/ | grep -i '^server:' | grep -qv '[0-9]'"
+check "no Server header" bash -c \
+    "! docker exec ${NAME} curl -sk -D- -o /dev/null --resolve www.example.test:8443:127.0.0.1 https://www.example.test:8443/ | grep -qi '^server:'"
+# reply <expected code> <curl args...>: status kept, nothing names nginx
+function reply
+{
+    local code="$1"; shift
+    local out; out=$(docker exec "${NAME}" curl -sk -D- "$@" 2>/dev/null | tr -d '\r')
+    grep -q "^HTTP/1.1 ${code} " <<< "${out}" && ! grep -qi nginx <<< "${out}"
+}
+check "404 page does not name nginx" reply 404 --resolve www.example.test:8443:127.0.0.1 https://www.example.test:8443/missing
+check "403 (POST) page does not name nginx" reply 403 -X POST --resolve www.example.test:8443:127.0.0.1 https://www.example.test:8443/
+check "413 (large body) page does not name nginx" reply 413 -X POST --data-binary @/etc/nginx/mime.types --resolve www.example.test:8443:127.0.0.1 https://www.example.test:8443/
+check "400 (plain HTTP on the HTTPS port) does not name nginx" reply 400 --resolve www.example.test:8443:127.0.0.1 http://www.example.test:8443/
+check "301 redirect does not name nginx, Location kept" bash -c \
+    "docker exec ${NAME} curl -s -D- --resolve www.example.test:8080:127.0.0.1 http://www.example.test:8080/x | tr -d '\r' | grep -q '^Location: https://www.example.test/x' && ! docker exec ${NAME} curl -s -D- --resolve www.example.test:8080:127.0.0.1 http://www.example.test:8080/x | grep -qi nginx"
 check "per-site snippet applied (title swapped)" bash -c "docker exec ${NAME} curl -sk --resolve other.test:8443:127.0.0.1 https://other.test:8443/ | grep -q '<title>Other</title>'"
 check "HTTP-01 site without its certificate yet: placeholder" bash -c \
     "docker exec ${NAME} curl -skv --resolve other.test:8443:127.0.0.1 https://other.test:8443/ 2>&1 | grep -q 'CN=mrelay-placeholder'"
@@ -119,6 +132,8 @@ check "renewed certificate served without restart" bash -c \
 
 check "rate limit: a fast burst gets 503s" bash -c \
     "docker exec ${NAME} sh -c 'for i in \$(seq 40); do curl -sk -o /dev/null -w \"%{http_code}\n\" --resolve www.example.test:8443:127.0.0.1 https://www.example.test:8443/; done' | grep -q 503"
+check "503 (rate limited) page does not name nginx" bash -c \
+    "docker exec ${NAME} sh -c 'for i in \$(seq 40); do curl -sk --resolve www.example.test:8443:127.0.0.1 https://www.example.test:8443/missing; done' | grep -q '^503' && ! docker exec ${NAME} sh -c 'for i in \$(seq 40); do curl -sk -D- --resolve www.example.test:8443:127.0.0.1 https://www.example.test:8443/missing; done' | grep -qi nginx"
 
 echo
 if [ "${failed}" -eq 0 ]; then echo "ALL PASSED"; else echo "${failed} FAILED"; fi

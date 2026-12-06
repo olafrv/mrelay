@@ -264,7 +264,12 @@ update:
 	    $(MAKE) -s test.config LIVE=1 || failed=1; \
 	  fi; \
 	  if echo "$$running" | grep -qw web; then \
-	    sleep 5; $(MAKE) -s web.test || failed=1; \
+	    for i in $$(seq 40); do \
+	      [ "$$(docker inspect -f '{{.State.Health.Status}}' mrelay_web)" = healthy ] \
+	        && curl -s -m 5 https://${MRELAY_POSTFIX_HOSTNAME}/status | grep -q ' OK' && break; \
+	      sleep 3; \
+	    done; \
+	    $(MAKE) -s web.test || failed=1; \
 	  fi; \
 	  if [ $$failed = 0 ]; then echo "--- update OK"; else echo "--- update: CHECKS FAILED"; exit 1; fi
 

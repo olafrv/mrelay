@@ -30,6 +30,8 @@ function gid_is { [ "$(getent group "$1" | cut -d: -f3)" = "$2" ]; }
 
 echo "== General (domain ${D}, hostname ${H})"
 check "postfix check passes" /usr/sbin/postfix check
+check "chroot libraries match the image (no 'differ' warning)" \
+    bash -c '! /usr/sbin/postfix check 2>&1 | grep -q differ'
 check "mynetworks is loopback only" \
     equals "127.0.0.0/8 [::ffff:127.0.0.0]/104 [::1]/128" postconf -h mynetworks
 check "relay restrictions end with reject_unauth_destination" \

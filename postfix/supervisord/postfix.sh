@@ -286,6 +286,12 @@ fi
 find "${POSTFIX_CHROOT}" -xdev -path "${POSTFIX_CHROOT}/opendmarc" -prune \
     -o ! -user root ! -user postfix -exec chown -h postfix {} +
 
+# The chroot is on a volume: refresh its copies of the system libraries (DNS
+# lookups), /etc files and CA certificates from this image, as the Debian init
+# script does. Otherwise they stay from the image that created the volume.
+log "Refreshing the Postfix chroot..."
+/usr/lib/postfix/configure-instance.sh -
+
 log "Checking Postfix config..."
 if /usr/sbin/postfix check
 then

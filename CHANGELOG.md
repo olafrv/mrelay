@@ -60,8 +60,11 @@ Read these before deploying to an existing server.
   (`MRELAY_POSTFIX_MTA_STS_MODE=testing|enforce`); `make dns.mta-sts` prints
   the DNS records (MTA-STS and TLS reporting) and compares them with what is
   published.
-- Hardened nginx: uid 101, no capabilities, read-only, no secrets, unknown
-  hostnames get no answer, GET only, HSTS, rate limited.
+- Hardened nginx (Alpine's package): uid 101, no capabilities, read-only, no
+  secrets, unknown hostnames get no answer, GET only, HSTS, rate limited.
+- Nothing reveals the server software: no `Server` header (headers-more
+  module), and error pages and redirects carry only the status code instead
+  of nginx's default pages.
 
 ### Postfix: incoming mail
 
@@ -92,6 +95,9 @@ Read these before deploying to an existing server.
 
 ### Postfix: container
 
+- The Postfix chroot (on the `mount/postfix` volume) is refreshed at every
+  start: its copies of the system libraries, `/etc` files and CA certificates
+  stayed from the image that created the volume (`... differ` warnings).
 - Fixed user IDs for the services (2501-2506): files on the volumes keep their
   owner across image updates.
 - Secrets are no longer written to `/etc/environment`.
@@ -136,8 +142,8 @@ Read these before deploying to an existing server.
   cache, restarts them and runs the live checks. Before, `make *.start` reused
   the cached base image and `apt-get` layer, so packages were never updated.
   Run it weekly (see *Updates* in the README).
-- Base images follow update-friendly tags: `nginx-unprivileged:stable-alpine`
-  and `certbot/dns-cloudflare:latest`; `make build` (published images) also
+- Base images follow update-friendly tags: `alpine:3` (`mrelay_web`, nginx
+  from Alpine's packages) and `certbot/dns-cloudflare:latest`; `make build` (published images) also
   pulls fresh base images without cache.
 
 ### Tests

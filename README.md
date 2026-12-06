@@ -224,7 +224,8 @@ make web.logs
 ```
 
 Runs as uid 101 with no capabilities, a read-only filesystem and no secrets.
-Unknown hostnames get no answer. Certificates come from `mrelay_certs` and are
+Unknown hostnames get no answer. Responses do not reveal the server software:
+no `Server` header, and error pages and redirects carry only the status code. Certificates come from `mrelay_certs` and are
 reloaded automatically.
 
 ### Tunnel Monitor Configuration (deprecated)
