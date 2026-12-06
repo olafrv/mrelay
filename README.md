@@ -309,6 +309,33 @@ Check the log for `--- update OK` (or `CHECKS FAILED`). Old images stay on
 disk; remove them from time to time with `docker image prune`. A `git pull`
 is still needed for changes to mrelay itself.
 
+## Versions and rollback
+
+Each version is a git tag (`git tag -l`), with its changes and upgrade notes
+in `CHANGELOG.md` and on the GitHub *Releases* page. With
+`MRELAY_BUILD_LOCAL=1` the images are built from the checkout, so running an
+older version is:
+
+```bash
+git fetch --tags
+git checkout v2.0.0          # the version to go back to
+make certs.start postfix.start web.start   # the containers you run
+```
+
+Back to the latest: `git checkout main && git pull`, then the same `make`
+targets. `make update` builds whatever is checked out, so return to `main`
+when the problem is fixed.
+
+Going back within a major version (for example `v3.1.0` to `v3.0.0`) needs
+nothing else. Across a major version, read that version's upgrade notes in
+`CHANGELOG.md` first: an older version may not know newer containers, user
+IDs or settings (for example `v1.0.0` predates `mrelay_certs`).
+
+To publish a new version: move the *Unreleased* entries in `CHANGELOG.md`
+under a new `## vX.Y.Z (date)` heading, merge, then tag the merge commit on
+`main` (`git tag -a vX.Y.Z -m "..." && git push origin vX.Y.Z`) and create
+the GitHub release from that section.
+
 ## Monitoring and Alerting
 
 You can use [Uptime Kuma](https://github.com/louislam/uptime-kuma) (keyword
