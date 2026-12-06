@@ -6,7 +6,13 @@ the next tag.
 
 ## Unreleased
 
-Nothing yet.
+### Documentation
+
+- README: new *Versions and rollback* section (run an older tag, return to
+  `main`, publish a new version); the CHANGELOG is organised per version.
+- README: the tunnel client section says which `.env` variables to set before
+  `make tunnel.start`; the `make test.smoke` description lists the
+  certificate checks.
 
 ## v3.0.0 (2026-12-06): Ubuntu 26.04 LTS, tunnel monitor removed
 
