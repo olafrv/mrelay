@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased: Ubuntu 26.04 LTS
+Each version is a git tag (`git tag -l`); see *Versions and rollback* in the
+README to run an older one. New changes are listed under *Unreleased* until
+the next tag.
+
+## Unreleased
+
+Nothing yet.
+
+## v3.0.0 (2026-12-06): Ubuntu 26.04 LTS, tunnel monitor removed
+
+### Ubuntu 26.04 LTS
 
 The Postfix image moves from Ubuntu 24.04 to 26.04 LTS (supported until 2031).
 
@@ -12,20 +22,12 @@ The Postfix image moves from Ubuntu 24.04 to 26.04 LTS (supported until 2031).
 | policyd-spf | 3.0.4 | 3.1.0 |
 | rsyslog / supervisor | 8.2312 / 4.2.5 | 8.2512 / 4.3.0 |
 
-### Upgrade notes
+### Tunnel monitor removed
 
-- Nothing to do by hand: `make postfix.start` (or `make update`) rebuilds the
-  image. Postfix 3.10 refreshes its chroot on the volume by itself at start;
-  the queue, keys and reports on `mount/postfix` are kept.
-- Rolling back: set `FROM ubuntu:24.04` in `postfix/Dockerfile` and run
-  `make postfix.start`.
-
-## Unreleased: tunnel monitor removed
-
-`tunnel_monitor` (deprecated in the security hardening release) is removed:
-the folder, its image and the `make tunnel.monitor.*` targets. `mrelay_web`
-replaces it: `https://<hostname>/status` shows `OK` only when Postfix runs,
-the relay host answers and the certificates are fine, and can require a token
+`tunnel_monitor` (deprecated in v2.0.0) is removed: the folder, its image and
+the `make tunnel.monitor.*` targets. `mrelay_web` replaces it:
+`https://<hostname>/status` shows `OK` only when Postfix runs, the relay host
+answers and the certificates are fine, and can require a token
 (`MRELAY_WEB_STATUS_TOKEN`). The SSH tunnel itself (`tunnel/`) stays.
 
 ### Upgrade notes
@@ -34,10 +36,16 @@ the relay host answers and the certificates are fine, and can require a token
   version (`make tunnel.monitor.stop`; afterwards only
   `docker rm -f mrelay_tunnel_monitor` works), start `mrelay_web`
   (`make web.start`) and point your uptime monitor at its status page
-  (`make web.status.header`).
-- Then remove the old image: `docker image rm <registry>/mrelay_tunnel_monitor`.
+  (`make web.status.header`). Then remove the old image:
+  `docker image rm <registry>/mrelay_tunnel_monitor`.
+- Ubuntu 26.04: nothing to do by hand. `make postfix.start` (or
+  `make update`) rebuilds the image; Postfix 3.10 refreshes its chroot on the
+  volume by itself at start; the queue, keys and reports on `mount/postfix`
+  are kept.
+- Rolling back to Ubuntu 24.04: `git checkout v2.0.0`, then
+  `make postfix.start` (see *Versions and rollback* in the README).
 
-## Unreleased: security hardening
+## v2.0.0 (2026-12-06): security hardening
 
 The result of a security review. Every change works for any domain: new
 behaviour is controlled by environment variables, with safe defaults. See
@@ -227,3 +235,9 @@ All optional. See the README table.
 `MRELAY_TEST_RCPT`, `MRELAY_TEST_SENDER_DOMAIN`, and the tuning intervals
 `MRELAY_CERTS_INTERVAL`, `MRELAY_CERT_WATCH_INTERVAL`,
 `MRELAY_RELAY_STATUS_INTERVAL`, `MRELAY_WEB_WATCH_INTERVAL`.
+
+## v1.0.0: before the security review
+
+Postfix with Let's Encrypt inside its container, the tunnel monitor for
+status, and the SSH tunnel or Tailscale to the local server. No changelog was
+kept for this and earlier versions; see `git log v1.0.0`.
