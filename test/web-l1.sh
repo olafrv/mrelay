@@ -112,8 +112,12 @@ check "HTTP redirects to HTTPS (301)" bash -c \
     "docker exec ${NAME} curl -s -D- -o /dev/null --resolve www.example.test:8080:127.0.0.1 http://www.example.test:8080/x | tr -d '\r' | grep -q '^Location: https://www.example.test/x'"
 check "ACME challenge served over plain HTTP" bash -c \
     "[ \"\$(docker exec ${NAME} curl -s --resolve other.test:8080:127.0.0.1 http://other.test:8080/.well-known/acme-challenge/token123)\" = token123 ]"
-check "mail hostname: everything but /status is 404" bash -c \
-    "[ \"\$(docker exec ${NAME} curl -sk -o /dev/null -w '%{http_code}' --resolve mx.example.test:8443:127.0.0.1 https://mx.example.test:8443/)\" = 404 ]"
+# mx <path> [curl args]: status, headers (without Date) and body of a request
+# to the mail hostname, as one text
+function mx { docker exec "${NAME}" curl -sk -D- --resolve mx.example.test:8443:127.0.0.1 "${@:2}" "https://mx.example.test:8443$1" | tr -d '\r' | grep -vi '^date:'; }
+function blank { local r; r=$(mx "$@"); grep -q '^HTTP/1.1 200 ' <<< "$r" && [ -z "$(sed '1,/^$/d' <<< "$r")" ]; }
+check "mail hostname: / is 200 with an empty page" blank /
+check "mail hostname: any other path is 200 with an empty page" blank /wp-login.php
 check "MTA-STS policy: text/plain, mode testing, mx" bash -c \
     "docker exec ${NAME} curl -sk -D- --resolve mta-sts.example.test:8443:127.0.0.1 https://mta-sts.example.test:8443/.well-known/mta-sts.txt | tr -d '\r' | grep -q '^Content-Type: text/plain' && docker exec ${NAME} curl -sk --resolve mta-sts.example.test:8443:127.0.0.1 https://mta-sts.example.test:8443/.well-known/mta-sts.txt | tr -d '\r' | grep -q '^mx: mx.example.test' "
 check "MTA-STS id is stable and 20 characters" bash -c \
@@ -122,10 +126,11 @@ check "MTA-STS id is stable and 20 characters" bash -c \
 function status_is { sleep 5; docker exec "${NAME}" curl -sk --resolve mx.example.test:8443:127.0.0.1 -H "Authorization: Bearer ${TOKEN}" https://mx.example.test:8443/status | grep -qE "$1"; }
 fresh_status
 check "/status OK with fresh relay and certificate status" status_is ' OK$'
-check "with a token, /status without the header is 404" bash -c \
-    "[ \"\$(docker exec ${NAME} curl -sk -o /dev/null -w '%{http_code}' --resolve mx.example.test:8443:127.0.0.1 https://mx.example.test:8443/status)\" = 404 ]"
-check "wrong token in the header is 404" bash -c \
-    "[ \"\$(docker exec ${NAME} curl -sk -o /dev/null -w '%{http_code}' --resolve mx.example.test:8443:127.0.0.1 -H 'Authorization: Bearer wrong-token-0123456789' https://mx.example.test:8443/status)\" = 404 ]"
+check "with a token, /status without the header is exactly like /" \
+    bash -c '[ "$1" = "$2" ]' _ "$(mx /status)" "$(mx /)"
+check "wrong token: exactly like /" \
+    bash -c '[ "$1" = "$2" ]' _ "$(mx /status -H 'Authorization: Bearer wrong-token-0123456789')" "$(mx /)"
+check "/status without the header: blank page" blank /status
 check "the token is not in the access log" bash -c "! docker logs ${NAME} 2>&1 | grep -q '${TOKEN}'"
 echo "$(date -u +%FT%TZ) ERROR relay relay.example.test:25 unreachable" > "${T}/status/relay/status.txt"
 check "/status ERROR when the relay is unreachable" status_is 'ERROR relay .*unreachable'

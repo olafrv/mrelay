@@ -212,8 +212,11 @@ Optional. Serves on ports 80/443:
   `<time> ERROR <reason>`. Point your uptime monitor at it (keyword `OK`).
   The reason can name internal hosts, so set `MRELAY_WEB_STATUS_TOKEN` (at
   least 16 characters, e.g. `openssl rand -hex 16`): the page then answers
-  only with the header `Authorization: Bearer <token>`, anything else gets
-  404. The token is never in the URL, so not in any access log.
+  only with the header `Authorization: Bearer <token>`. The token is never in
+  the URL, so not in any access log.
+* Every other request to `https://<hostname>/` (any path, and `/status`
+  without the right header) gets `200` with an empty page, all identical:
+  bots and scanners learn nothing, not even that `/status` exists.
   `make web.status.header` prints the URL and the header (Uptime Kuma: paste
   the JSON into the monitor's *Headers* field). Without a token `/status` is
   public.
