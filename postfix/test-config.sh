@@ -105,6 +105,8 @@ echo "== Rate limits"
 check "connection rate 30/min" equals 30 postconf -h smtpd_client_connection_rate_limit
 check "message rate 30/min" equals 30 postconf -h smtpd_client_message_rate_limit
 check "10 connections per client" equals 10 postconf -h smtpd_client_connection_count_limit
+check "recipient rate 100/min" equals 100 postconf -h smtpd_client_recipient_rate_limit
+check "new TLS session rate 20/min" equals 20 postconf -h smtpd_client_new_tls_session_rate_limit
 
 echo "== Outgoing TLS"
 check "smtp_tls_security_level = may" equals may postconf -h smtp_tls_security_level

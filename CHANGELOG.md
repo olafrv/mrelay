@@ -82,8 +82,8 @@ Read these before deploying to an existing server.
   `@domain`) rejects unknown recipients during SMTP. Empty (default): any
   address, with a warning at start. `dmarc@`, `tlsrpt@` and `postmaster@` are
   always accepted.
-- **Rate limits per client:** 30 connections and 30 messages per minute, 10 at
-  the same time.
+- **Rate limits per client:** 30 connections, 30 messages, 100 recipients and
+  20 new TLS sessions per minute, 10 connections at the same time.
 - **DMARC report mailbox:** reports over 1 MB are dropped, a folder over
   100 MB makes senders retry later, reports are kept 90 days (was 7).
 

@@ -289,7 +289,7 @@ What the Postfix container does, and the variable to change it:
 | Mail claiming to be from your domain, from outside | rejected | - |
 | `Authentication-Results` headers naming your hostname, from outside | removed | - |
 | `From:` with several addresses | rejected by OpenDMARC | - |
-| More than 30 connections or 30 messages per minute, or 10 at once, per client | refused (421) | `postfix-main.conf` |
+| More than 30 connections, 30 messages, 100 recipients or 20 new TLS sessions per minute, or 10 connections at once, per client | refused (421) | `postfix-main.conf` |
 | Outgoing mail (also to the relay host) | TLS when offered | - |
 | Reports to `dmarc@<domain>` | saved in `mount/postfix/opendmarc/` for 90 days; over 1 MB dropped; folder over 100 MB: retried later | - |
 | Port 25 | IPv4 only | - |
