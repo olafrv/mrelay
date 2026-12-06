@@ -102,6 +102,10 @@ Read these before deploying to an existing server.
 - The Postfix chroot (on the `mount/postfix` volume) is refreshed at every
   start: its copies of the system libraries, `/etc` files and CA certificates
   stayed from the image that created the volume (`... differ` warnings).
+  Newer Postfix packages (Ubuntu 26.04) do this themselves; then it is skipped.
+- Ready for Ubuntu 26.04: the obsolete `smtpd_use_tls` setting is removed
+  (`smtpd_tls_security_level` replaces it), and the configuration template is
+  always installed with mode 644 (Postfix warns about writable files).
 - Fixed user IDs for the services (2501-2506): files on the volumes keep their
   owner across image updates.
 - Secrets are no longer written to `/etc/environment`.

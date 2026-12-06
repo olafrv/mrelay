@@ -54,7 +54,7 @@ RUN set -e; \
     chmod g+s /usr/sbin/postqueue /usr/sbin/postdrop
 
 COPY ./supervisord.conf /etc/supervisor/supervisord.conf
-COPY ./supervisord/postfix-main.conf /etc/postfix/postfix-main.conf
+COPY --chmod=644 ./supervisord/postfix-main.conf /etc/postfix/postfix-main.conf
 RUN mkdir /supervisord
 COPY ./supervisord/*.sh /supervisord/
 RUN chmod +x /supervisord/*.sh

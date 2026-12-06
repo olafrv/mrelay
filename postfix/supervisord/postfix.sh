@@ -289,8 +289,16 @@ find "${POSTFIX_CHROOT}" -xdev -path "${POSTFIX_CHROOT}/opendmarc" -prune \
 # The chroot is on a volume: refresh its copies of the system libraries (DNS
 # lookups), /etc files and CA certificates from this image, as the Debian init
 # script does. Otherwise they stay from the image that created the volume.
-log "Refreshing the Postfix chroot..."
-/usr/lib/postfix/configure-instance.sh -
+# Newer Postfix packages (Ubuntu 26.04) do this on every start themselves and
+# refuse to be called from outside.
+CHROOT_SYNC=/usr/lib/postfix/configure-instance.sh
+if grep -q 'internal script used by postfix' "${CHROOT_SYNC}"
+then
+    log "Postfix refreshes its chroot itself at start"
+else
+    log "Refreshing the Postfix chroot..."
+    "${CHROOT_SYNC}" -
+fi
 
 log "Checking Postfix config..."
 if /usr/sbin/postfix check
