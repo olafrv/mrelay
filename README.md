@@ -63,7 +63,7 @@ Create the `.env` file `VARIABLE=VALUE` even if empty `VARIABLE=` with the varia
 | MRELAY_POSTFIX_SPAMHAUS_KEY        | See *References* for details         | Spamhaus Data Query Service (DQS) key for RBL rejection.          |
 | MRELAY_POSTFIX_REQUIRE_TLS         | `1` (default) or `0`                 | `1`: Postfix does not accept mail without a certificate (port 25 closed, senders retry). `0`: runs without STARTTLS. |
 | MRELAY_POSTFIX_MILTER_DEFAULT_ACTION | `tempfail` (default) or `accept`   | When OpenDKIM/OpenDMARC fail: senders retry later, or mail is accepted unchecked. |
-| MRELAY_POSTFIX_RELAY_RECIPIENTS    | `me@example.com @sub.example.com` or empty | Relay MX: only these recipients are accepted (others get 550). `dmarc@`, `tlsrpt@`, `postmaster@` are always added. Empty: any address. |
+| MRELAY_POSTFIX_RELAY_RECIPIENTS    | `me@example.com @sub.example.com` or empty | Relay MX: only these recipients are accepted (others get 550). `dmarc@`, `tlsrpt@`, `postmaster@`, `abuse@` are always added. Empty: any address. |
 | MRELAY_POSTFIX_SPAMHAUS_MODE       | `reject` (default) or `warn`         | `warn` only logs listed senders (`reject_warning` in mail.log).   |
 | MRELAY_POSTFIX_DKIM_SELECTOR       | e.g. `default`                       | DKIM selector for OpenDKIM signing/verification.                  |
 | MRELAY_CERTS_READER_GID            | `2510` (default) or empty            | Group allowed to read certificates and private keys (see below).  |
@@ -215,8 +215,31 @@ Optional. Serves on ports 80/443:
   only with the header `Authorization: Bearer <token>`. The token is never in
   the URL, so not in any access log.
 * Every other request to `https://<hostname>/` (any path, and `/status`
-  without the right header) gets `200` with an empty page, all identical:
-  bots and scanners learn nothing, not even that `/status` exists.
+  without the right header) gets the same answer: `200` with an empty page,
+  or your operator page if `mount/www/sites/<hostname>/index.html` exists.
+  Bots and scanners learn nothing, not even that `/status` exists.
+* **Operator page (optional):** some spam filters and reputation services
+  check for a page on the mail hostname. Show only what is public anyway: no
+  software names or versions, no IP addresses, nothing about the relay host
+  or monitoring. For example `mount/www/sites/mail.example.com/index.html`:
+
+  ```html
+  <!doctype html>
+  <html lang="en"><head><meta charset="utf-8"><title>mail.example.com</title></head>
+  <body><h1>mail.example.com</h1>
+  <p>Mail server for example.com.</p>
+  <p>Postmaster and abuse reports: postmaster@example.com</p></body></html>
+  ```
+
+  and `.well-known/security.txt` next to it (RFC 9116):
+
+  ```
+  Contact: mailto:postmaster@example.com
+  Expires: 2027-12-31T23:59:59Z
+  ```
+
+  Then `make web.reload`. Every file in that folder is public; every other
+  path shows `index.html`.
   `make web.status.header` prints the URL and the header (Uptime Kuma: paste
   the JSON into the monitor's *Headers* field). Without a token `/status` is
   public.

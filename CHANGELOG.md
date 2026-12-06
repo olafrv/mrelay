@@ -11,6 +11,15 @@ the next tag.
 - The mail hostname answers every request with `200` and an empty page
   (before: 404), so scanners learn nothing. `/status` without the right
   `Authorization` header gets exactly the same answer (before: 404).
+- Optional operator page for the mail hostname: if
+  `mount/www/sites/<hostname>/index.html` exists, every path shows it (real
+  files such as `.well-known/security.txt` are served) instead of the empty
+  page. The README has an example that reveals nothing sensitive.
+
+### Postfix
+
+- `abuse@<domain>` is always accepted, like `postmaster@`, when
+  `MRELAY_POSTFIX_RELAY_RECIPIENTS` is set.
 
 ## v3.0.1 (2026-12-06): documentation
 

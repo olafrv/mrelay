@@ -172,10 +172,24 @@ EOF
 fi
 
 if [ "$STATUS" = "1" ]; then
+    # Every other path on the mail hostname: the operator page from
+    # mount/www/sites/<hostname>/ when it has an index.html (each path shows
+    # it; real files such as .well-known/security.txt are served), otherwise
+    # 200 with an empty page. Either way /status without the header looks the
+    # same as any other path.
+    if [ -f "$SITES_DIR/$H/index.html" ]; then
+        MAIL_ROOT="root $SITES_DIR/$H;"
+        MAIL_PAGE="location / { limit_except GET { deny all; } try_files \$uri /index.html; }"
+        log "mail hostname: operator page from $SITES_DIR/$H"
+    else
+        MAIL_ROOT=
+        MAIL_PAGE='location / { default_type text/html; return 200 ""; }'
+    fi
     echo
     echo "# Relay status for monitoring (Authorization: Bearer <MRELAY_WEB_STATUS_TOKEN> when set)"
     https_server "$H"
 cat <<EOF
+    $MAIL_ROOT
     location = /status {
         $STATUS_AUTH
         limit_except GET { deny all; }
@@ -184,8 +198,8 @@ cat <<EOF
         add_header Cache-Control no-store always;
         alias $RUN/status.txt;
     }
-    # Every other path: 200 with an empty page (bots learn nothing)
-    location / { default_type text/html; return 200 ""; }
+    # Every other path: the operator page, or an empty page (see above)
+    $MAIL_PAGE
 }
 EOF
 fi

@@ -42,6 +42,11 @@ mkdir -p "${T}/sites/www.example.test" "${T}/sites/other.test" "${T}/sites/nocer
 selfsigned "${T}/le/live/example.test" example.test
 echo '<title>Main</title>main site' > "${T}/sites/www.example.test/index.html"
 echo '<title>Main</title>other site' > "${T}/sites/other.test/index.html"
+# Operator page for the mail hostname, with a security.txt
+mkdir -p "${T}/sites/mx.example.test/.well-known"
+echo '<title>mx</title>operator page' > "${T}/sites/mx.example.test/index.html"
+printf 'Contact: mailto:postmaster@example.test\nExpires: 2030-01-01T00:00:00Z\n' \
+    > "${T}/sites/mx.example.test/.well-known/security.txt"
 echo "sub_filter '<title>Main</title>' '<title>Other</title>'; sub_filter_once on;" \
     > "${T}/sites/other.test.conf"
 echo token123 > "${T}/acme/.well-known/acme-challenge/token123"
@@ -116,8 +121,12 @@ check "ACME challenge served over plain HTTP" bash -c \
 # to the mail hostname, as one text
 function mx { docker exec "${NAME}" curl -sk -D- --resolve mx.example.test:8443:127.0.0.1 "${@:2}" "https://mx.example.test:8443$1" | tr -d '\r' | grep -vi '^date:'; }
 function blank { local r; r=$(mx "$@"); grep -q '^HTTP/1.1 200 ' <<< "$r" && [ -z "$(sed '1,/^$/d' <<< "$r")" ]; }
-check "mail hostname: / is 200 with an empty page" blank /
-check "mail hostname: any other path is 200 with an empty page" blank /wp-login.php
+function page { local r; r=$(mx "$@"); grep -q '^HTTP/1.1 200 ' <<< "$r" && grep -q 'operator page' <<< "$r"; }
+check "mail hostname: / shows the operator page" page /
+check "mail hostname: any other path shows the same page" \
+    bash -c '[ "$1" = "$2" ]' _ "$(mx /wp-login.php)" "$(mx /)"
+check "mail hostname: security.txt served as text/plain" bash -c \
+    "docker exec ${NAME} curl -sk -D- --resolve mx.example.test:8443:127.0.0.1 https://mx.example.test:8443/.well-known/security.txt | tr -d '\r' | grep -q '^Content-Type: text/plain' && docker exec ${NAME} curl -sk --resolve mx.example.test:8443:127.0.0.1 https://mx.example.test:8443/.well-known/security.txt | grep -q '^Contact: mailto:postmaster@'"
 check "MTA-STS policy: text/plain, mode testing, mx" bash -c \
     "docker exec ${NAME} curl -sk -D- --resolve mta-sts.example.test:8443:127.0.0.1 https://mta-sts.example.test:8443/.well-known/mta-sts.txt | tr -d '\r' | grep -q '^Content-Type: text/plain' && docker exec ${NAME} curl -sk --resolve mta-sts.example.test:8443:127.0.0.1 https://mta-sts.example.test:8443/.well-known/mta-sts.txt | tr -d '\r' | grep -q '^mx: mx.example.test' "
 check "MTA-STS id is stable and 20 characters" bash -c \
@@ -130,7 +139,7 @@ check "with a token, /status without the header is exactly like /" \
     bash -c '[ "$1" = "$2" ]' _ "$(mx /status)" "$(mx /)"
 check "wrong token: exactly like /" \
     bash -c '[ "$1" = "$2" ]' _ "$(mx /status -H 'Authorization: Bearer wrong-token-0123456789')" "$(mx /)"
-check "/status without the header: blank page" blank /status
+check "/status without the header: the operator page" page /status
 check "the token is not in the access log" bash -c "! docker logs ${NAME} 2>&1 | grep -q '${TOKEN}'"
 echo "$(date -u +%FT%TZ) ERROR relay relay.example.test:25 unreachable" > "${T}/status/relay/status.txt"
 check "/status ERROR when the relay is unreachable" status_is 'ERROR relay .*unreachable'
@@ -147,6 +156,15 @@ rmdir "${T}/le/live/example.test.new"
 sleep 6
 check "renewed certificate served without restart" bash -c \
     "docker exec ${NAME} curl -skv --resolve www.example.test:8443:127.0.0.1 https://www.example.test:8443/ 2>&1 | grep -q 'CN=renewed.example.test'"
+
+# Without an operator page: the mail hostname answers with an empty page
+rm -rf "${T}/sites/mx.example.test"
+docker exec "${NAME}" /render.sh --reload >/dev/null 2>&1
+check "no operator page: / is 200 with an empty page" blank /
+check "no operator page: any other path is 200 with an empty page" blank /wp-login.php
+check "no operator page: /status without the header is exactly like /" \
+    bash -c '[ "$1" = "$2" ]' _ "$(mx /status)" "$(mx /)"
+check "no operator page: /status with the token still works" status_is ' (OK|ERROR)'
 
 check "rate limit: a fast burst gets 503s" bash -c \
     "docker exec ${NAME} sh -c 'for i in \$(seq 40); do curl -sk -o /dev/null -w \"%{http_code}\n\" --resolve www.example.test:8443:127.0.0.1 https://www.example.test:8443/; done' | grep -q 503"
