@@ -24,7 +24,7 @@
   Cloudflare DNS-01), the only place that holds the Cloudflare token. Postfix
   only reads them and reloads by itself when they change.
 * (Optional) `mrelay_web`: static sites, a `/status` page for monitoring and
-  the MTA-STS policy, all on ports 80/443 (replaces the tunnel monitor).
+  the MTA-STS policy, all on ports 80/443.
 * See references for more information.
 
 ## Configuration (Remote and Local Servers)
@@ -235,29 +235,6 @@ besides the status token. Unknown hostnames get no answer. Responses do not
 reveal the server software: no `Server` header, and error pages and redirects
 carry only the status code. Certificates come from `mrelay_certs` and are
 reloaded automatically.
-
-### Tunnel Monitor Configuration (deprecated)
-
-> **Deprecated:** `mrelay_web` serves the same OK/ERROR at `/status`.
-> **Note:** This is only needed if you are not using Tailscale VPN.
-
-```bash	
-make tunnel.monitor.start   # start the tunnel monitor (TCP open/close)
-make tunnel.monitor.stop    # stop the tunnel monitor
-make tunnel.sh              # enter the shell inside the container
-# make tunnel.monitor.run   # build and run in in foreground (development)
-```	
-
-The tunnel monitor can be accessed at `https://mail.example.com/index.html`.
-
-Its content will have `OK` or `ERROR` if the TCP port  `10.10.10.10:1025`
-is open or closed, respectively.
-
-To check the SSL certificates, run the following command:
-
-```bash
-make tunnel.monitor.certs.check
-```
 
 ## Configuration (Private Local Server)
 
