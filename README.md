@@ -3,7 +3,7 @@
 ## How it works?
 
 * Remote Public Postfix Mail Relay Server:
-  * Reachble via SMTP at `mail.example.com` with `10.10.10.10` private IP.
+  * Reachable via SMTP at `mail.example.com` with `10.10.10.10` private IP.
   * Internet (MTA) -> (StartTLS) `mail.example.com:25` -> Postfix (Linux/Docker).
   * Postfix -> if relayhost for relay_domains -> `10.10.10.10:1025`.
 * Local Private Mail Server (Final Destination):
@@ -17,7 +17,8 @@
     * The remote server can connect to the local server via the TailScale VPN.
     * The local server is reachable through its TailScale DNS or IP address.
 * Includes Realtime Blackhole List (RBL) rejection with Spamhaus.
-* Includes SPF verification and OpenDKIM signing/verification.
+* Includes SPF verification, OpenDKIM signing/verification and OpenDMARC
+  checks (policy, reports to `dmarc@<domain>`).
 * See *Security behaviour* below for what is rejected, limited or removed.
 * Certificates are issued by a separate `mrelay_certs` container (Let's Encrypt,
   Cloudflare DNS-01), the only place that holds the Cloudflare token. Postfix
@@ -75,7 +76,7 @@ Create the `.env` file `VARIABLE=VALUE` even if empty `VARIABLE=` with the varia
 | MRELAY_POSTFIX_MTA_STS_MODE        | empty, `testing` or `enforce`        | Web: serve the MTA-STS policy (needs `mta-sts.<domain>` in EXTRA_DOMAINS). |
 | MRELAY_TEST_RCPT                   | admin@example.com                    | `make test` only: a real mailbox at your domain.                  |
 | MRELAY_TEST_SENDER_DOMAIN          | example.org or empty                 | `make test` only: a domain you control, A/MX record, `v=spf1 ?all`. |
-| MRELAY_TUNNEL_SSH_URL              | joe@mail.example.com                 | The SSH URL for the tunnel from the private local rely server.    |
+| MRELAY_TUNNEL_SSH_URL              | joe@mail.example.com                 | The SSH URL for the tunnel from the private local relay server.    |
 | MRELAY_TUNNEL_SSH_KEY              | ../id_rsa                            | The SSH private key file to connect to the public server.         |
 | MRELAY_TUNNEL_FORWARD              | 10.10.10.10:1025:mail.example.lan:25 | The port forwarding configuration for the tunnel.                 |
 | MRELAY_TUNNEL_SSH_KNOWN_HOSTS      | ../known_hosts or empty              | Pinned host key of the public server. Empty: the first key seen is recorded in `mount/tunnel/known_hosts`. |
@@ -132,7 +133,7 @@ Order on a new server:
 > **Note:** This is only needed if you are not using Tailscale VPN.
 
 In the public remote mail server, add the following 
-settings to the `/etc/sshd/sshd_config` file:
+settings to the `/etc/ssh/sshd_config` file:
 
 ```bash
 # Allow to forward ports bound to non-localhost address
@@ -159,9 +160,7 @@ later, Postfix stops within 5 minutes and starts again when it is back.
 ```bash
 make certs.start            # writes mount/secrets/cloudflare.ini from .env, starts the container
 make certs.status           # "<time> OK <days>d" or ERROR (also for monitoring)
-make certs.list             # certificates and expiry dates
-make certs.renew            # run one cycle now (certs.renew.dry / certs.renew.force)
-make certs.logs
+make certs.renew            # run one cycle now
 ```
 
 * Runs as uid 2511, no capabilities, read-only filesystem, no ports.
@@ -186,7 +185,7 @@ make certs.logs         # follow the container log
 ### Postfix Server Configuration
 
 SupervisorD scripts are in `/supervisord/` and logs can be seen inside
-`/var/log/supervisor/` in the container, use `make postfix.sh` to enter
+`/var/log/supervisord/` in the container, use `make postfix.sh` to enter
 inside the container.
 
 ```bash	
@@ -231,9 +230,10 @@ make web.test       # checks against the running container
 make web.logs
 ```
 
-Runs as uid 101 with no capabilities, a read-only filesystem and no secrets.
-Unknown hostnames get no answer. Responses do not reveal the server software:
-no `Server` header, and error pages and redirects carry only the status code. Certificates come from `mrelay_certs` and are
+Runs as uid 101 with no capabilities, a read-only filesystem and no secrets
+besides the status token. Unknown hostnames get no answer. Responses do not
+reveal the server software: no `Server` header, and error pages and redirects
+carry only the status code. Certificates come from `mrelay_certs` and are
 reloaded automatically.
 
 ### Tunnel Monitor Configuration (deprecated)
@@ -304,7 +304,8 @@ What the Postfix container does, and the variable to change it:
 | No readable certificate (first start, or lost later) | Postfix not running, port 25 closed, `/status` ERROR | `MRELAY_POSTFIX_REQUIRE_TLS=0` |
 
 Containers run with fixed user IDs (2501-2511), secrets only where needed
-(the Cloudflare token only in `mrelay_certs`), and log files are not readable
+(the Cloudflare token only in `mrelay_certs`, the status token only in
+`mrelay_web`), and log files are not readable
 by other users on the host (`sudo` to read `mount/logs`).
 
 DNS records: see *DNS Records* above. Recommended DMARC policy once the
@@ -318,10 +319,13 @@ it pulls the newest base image, rebuilds without cache (fresh `apt`/`apk`
 packages), restarts it, and runs `make test.config LIVE=1` and `make web.test`.
 Postfix is down for a few seconds while it restarts (senders retry).
 
-Run it weekly, for example from the crontab of a user in the `docker` group:
+Run it weekly on every host that runs mrelay containers (the public server,
+and the local server if it runs the tunnel), for example from the crontab of a
+user in the `docker` group (`flock` skips a run while the previous one is
+still going):
 
 ```
-0 4 * * 1  cd /path/to/mrelay && make update >> $HOME/mrelay-update.log 2>&1
+17 4 * * 1  cd /path/to/mrelay && flock -n /tmp/mrelay-update.lock make update >> $HOME/mrelay-update.log 2>&1
 ```
 
 Check the log for `--- update OK` (or `CHECKS FAILED`). Old images stay on
@@ -423,6 +427,7 @@ image pushed there: an image older than the code will run the old code.
 
 ## Domain-based Message Authentication, Reporting & Conformance (DMARC)
 
-* https://www.cloudflare.com/learning/dns/dns-records/dns-dkim-record/
+* https://www.cloudflare.com/learning/dns/dns-records/dns-dmarc-record/
 * https://dmarc.org/overview/
 * https://dmarc.org/resources/specification/
+* https://publicsuffix.org/ (organizational domains, downloaded nightly)
