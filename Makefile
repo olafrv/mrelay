@@ -192,37 +192,12 @@ tunnel.stop:
 tunnel.sh:
 	docker exec -it mrelay_tunnel /bin/bash
 
-# Deprecated: mrelay_web serves the status at https://<hostname>/status
-tunnel.monitor.run:
-	@ echo "DEPRECATED: use make web.start (status at https://${MRELAY_POSTFIX_HOSTNAME}/status)"
-	docker compose -f ./tunnel_monitor/docker-compose.yaml up --detach --build
-
-tunnel.monitor.start:
-	@ echo "DEPRECATED: use make web.start (status at https://${MRELAY_POSTFIX_HOSTNAME}/status)"
-ifeq ($(BUILD_LOCAL),)
-	docker pull ${DOCKER_REGISTRY}/mrelay_tunnel_monitor:latest
-	docker compose -f ./tunnel_monitor/docker-compose.yaml up --detach
-else
-	docker compose -f ./tunnel_monitor/docker-compose.yaml up --detach --build
-endif
-
-tunnel.monitor.stop:
-	docker compose -f ./tunnel_monitor/docker-compose.yaml down
-
-tunnel.monitor.sh:
-	docker exec -it mrelay_tunnel_monitor /bin/bash
-
-tunnel.monitor.certs.check:
-	@ docker exec mrelay_tunnel_monitor bash -c "ls -l /etc/letsencrypt/live/\${MRELAY_POSTFIX_DOMAIN}/"
-	@ docker exec mrelay_tunnel_monitor bash -c "openssl s_client -connect \${MRELAY_POSTFIX_HOSTNAME}:443 -servername \${MRELAY_POSTFIX_HOSTNAME} 2>/dev/null < /dev/null | openssl x509 -text"
-
 build:
 ifneq ($(BUILD_LOCAL),)
 	# Local only: build for this host's platform, no push
 	docker compose -f ./postfix/docker-compose.yaml build
 	docker compose -f ./certs/docker-compose.yaml build
 	docker compose -f ./web/docker-compose.yaml build
-	docker compose -f ./tunnel_monitor/docker-compose.yaml build
 	# Plain docker build: compose rejects tunnel's key volume when the tunnel isn't configured
 	docker build -t ${DOCKER_REGISTRY}/mrelay_tunnel:latest ./tunnel
 else
@@ -241,9 +216,6 @@ else
 	docker buildx build --pull --no-cache \
 		--push --platform ${DOCKER_PLATFORM} \
 		-t ${DOCKER_REGISTRY}/mrelay_web:latest ./web
-	docker buildx build --pull --no-cache \
-		--push --platform ${DOCKER_PLATFORM} \
-		-t ${DOCKER_REGISTRY}/mrelay_tunnel_monitor:latest ./tunnel_monitor
 	docker build --pull --no-cache -t ${DOCKER_REGISTRY}/mrelay_tunnel:latest ./tunnel
 	docker push ${DOCKER_REGISTRY}/mrelay_tunnel:latest
 endif
@@ -253,7 +225,7 @@ push: build
 # Security updates: rebuild the running mrelay containers from the newest base
 # images and packages (no build cache), restart them, then run the live checks.
 # Only containers running on this host are touched. Run it weekly (README).
-UPDATE_COMPONENTS := certs postfix web tunnel tunnel_monitor
+UPDATE_COMPONENTS := certs postfix web tunnel
 update:
 	@ running=""; for c in $(UPDATE_COMPONENTS); do \
 	    docker ps --format '{{.Names}}' | grep -qx "mrelay_$$c" && running="$$running $$c"; \

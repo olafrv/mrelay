@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased: tunnel monitor removed
+
+`tunnel_monitor` (deprecated in the security hardening release) is removed:
+the folder, its image and the `make tunnel.monitor.*` targets. `mrelay_web`
+replaces it: `https://<hostname>/status` shows `OK` only when Postfix runs,
+the relay host answers and the certificates are fine, and can require a token
+(`MRELAY_WEB_STATUS_TOKEN`). The SSH tunnel itself (`tunnel/`) stays.
+
+### Upgrade notes
+
+- If `mrelay_tunnel_monitor` still runs, stop it **before** pulling this
+  version (`make tunnel.monitor.stop`; afterwards only
+  `docker rm -f mrelay_tunnel_monitor` works), start `mrelay_web`
+  (`make web.start`) and point your uptime monitor at its status page
+  (`make web.status.header`).
+- Then remove the old image: `docker image rm <registry>/mrelay_tunnel_monitor`.
+
 ## Unreleased: security hardening
 
 The result of a security review. Every change works for any domain: new
