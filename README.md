@@ -79,6 +79,51 @@ Create the `.env` file `VARIABLE=VALUE` even if empty `VARIABLE=` with the varia
 | MRELAY_TUNNEL_FORWARD              | 10.10.10.10:1025:mail.example.lan:25 | The port forwarding configuration for the tunnel.                 |
 | MRELAY_TUNNEL_SSH_KNOWN_HOSTS      | ../known_hosts or empty              | Pinned host key of the public server. Empty: the first key seen is recorded in `mount/tunnel/known_hosts`. |
 
+## DNS Records
+
+The domain's DNS must be hosted at **Cloudflare**: `mrelay_certs` issues the
+certificates through the Cloudflare API (DNS-01). Examples use `example.com`,
+`mail.example.com` (`MRELAY_POSTFIX_HOSTNAME`) and `203.0.113.10` (the public
+IP of the server).
+
+| Record | Name | Value (example) | Needed | Check |
+|---|---|---|---|---|
+| A | `mail.example.com` | `203.0.113.10` | Required | `make dns.basic` |
+| MX | `example.com` | `10 mail.example.com` | Required | `make dns.basic` |
+| PTR (reverse DNS) | `203.0.113.10` | `mail.example.com` | Recommended, set at your hosting provider | `make dns.basic` |
+| TXT (SPF) | `example.com` | `v=spf1 mx include:<provider> -all` | Required | `make dns.spf` |
+| TXT (DMARC) | `_dmarc.example.com` | `v=DMARC1; p=none; rua=mailto:dmarc@example.com` | Required | `make dns.dmarc` |
+| TXT (DKIM) | `<selector>._domainkey.example.com` | printed by `make dns.dkim` | Only if mail is sent through mrelay | `make dns.dkim` |
+| A | `mta-sts.example.com` | `203.0.113.10` | Optional (MTA-STS) | `make dns.mta-sts` |
+| TXT | `_mta-sts.example.com` | `v=STSv1; id=<printed>` | Optional (MTA-STS) | `make dns.mta-sts` |
+| TXT | `_smtp._tls.example.com` | `v=TLSRPTv1; rua=mailto:tlsrpt@example.com` | Optional (TLS reports) | `make dns.mta-sts` |
+
+* **SPF** lists every server or provider that sends mail for the domain
+  (`mx` only if all outgoing mail leaves through mrelay). With DMARC
+  `p=reject`, mail from a sender missing here is rejected unless its DKIM
+  signature passes.
+* **DMARC** reports must go to `dmarc@<domain>`: mrelay saves those in
+  `mount/postfix/opendmarc/`. Start with `p=none`, read the reports, then
+  `p=quarantine` and `p=reject`. Keep relaxed alignment if a provider signs
+  with a subdomain (for example `mg.example.com`).
+* **DKIM**: OpenDKIM creates the key on the first start
+  (`MRELAY_POSTFIX_DKIM_SELECTOR`). Without the record it only verifies
+  incoming mail.
+* **MTA-STS**: also add `mta-sts.<domain>` to
+  `MRELAY_POSTFIX_CERTBOT_EXTRA_DOMAINS`, set `MRELAY_POSTFIX_MTA_STS_MODE`
+  (`testing` first, `enforce` after about 2 weeks of clean TLS reports) and
+  run `mrelay_web`. When the policy changes, `make dns.mta-sts` prints a new
+  `id` to publish.
+
+Order on a new server:
+
+1. A and MX (and PTR) records, then `make dns.basic`.
+2. `.env`, then `make certs.start` (the certificate needs the Cloudflare
+   zone) and `make postfix.start`.
+3. SPF, DKIM (`make dns.dkim`) and DMARC with `p=none`; check with `make dns`.
+4. Optional: `make web.start`, then the MTA-STS records (`make dns.mta-sts`).
+5. Later: DMARC `p=reject`, MTA-STS `enforce`.
+
 ## Configuration (Public Remote Server)
 
 ### SSH Server Configuration
@@ -147,7 +192,7 @@ inside the container.
 cd mrelay
 make postfix.start          # start the container
 make postfix.sh             # enter the shell inside the container
-make dns                    # to print DNS records needed for SPF and DKIM
+make dns                    # check the DNS records (see *DNS Records*)
 make test.config            # L1: configuration checks (throwaway container, no mail)
 make test.config LIVE=1     # L1: the same checks on the running container
 make test                   # L2: SMTP tests against the running server (needs swaks)
@@ -253,10 +298,8 @@ Containers run with fixed user IDs (2501-2511), secrets only where needed
 (the Cloudflare token only in `mrelay_certs`), and log files are not readable
 by other users on the host (`sudo` to read `mount/logs`).
 
-DNS records (published by you): `make dns.spf`, `make dns.dkim`,
-`make dns.dmarc` and `make dns.mta-sts` print what to publish and compare it
-with what is published. Recommended DMARC policy once the reports look clean:
-`p=reject`.
+DNS records: see *DNS Records* above. Recommended DMARC policy once the
+reports look clean: `p=reject`.
 
 ## Monitoring and Alerting
 

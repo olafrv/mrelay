@@ -115,6 +115,19 @@ Read these before deploying to an existing server.
   used bash syntax under `/bin/sh`).
 - The README recommends `GatewayPorts clientspecified` instead of `yes`.
 
+### DNS
+
+- README: new *DNS Records* section with every record (A, MX, PTR, SPF,
+  DMARC, DKIM, MTA-STS, TLS reporting), which are required, and the order
+  on a new server.
+- `make dns.basic` (also part of `make dns`) checks the A, MX and PTR records.
+- `make dns.dmarc` suggests `rua=mailto:dmarc@<domain>`, where mrelay saves
+  the reports (it suggested `postmaster@`, where they were not saved), and no
+  longer suggests strict alignment.
+- `make dns.spf` no longer suggests `v=spf1 mx -all` for everyone: the record
+  must list every server or provider that sends mail for the domain.
+- `make dns.*` no longer stop with an error when a record is missing.
+
 ### Build and tooling
 
 - `make install.docker` downloads the install script from a fixed commit.

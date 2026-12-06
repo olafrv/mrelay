@@ -2,7 +2,7 @@ include .env
 export
 
 # Targets are commands, not files (a test/ folder exists, for example)
-.PHONY: test test.config test.smoke build push dns env web.test
+.PHONY: test test.config test.smoke build push dns dns.basic dns.dkim dns.spf dns.dmarc dns.mta-sts env web.test
 
 # MRELAY_BUILD_LOCAL=1 => images are built here from source, never pulled from
 # or pushed to DOCKER_REGISTRY (so the running code always matches this repo).
@@ -238,35 +238,57 @@ endif
 
 push: build
 
+dns.basic:
+	@ echo "--- A / MX / PTR ---"
+	@ ip=$$(dig +short A ${MRELAY_POSTFIX_HOSTNAME} | tail -n 1); \
+	  mx=$$(dig +short MX ${MRELAY_POSTFIX_DOMAIN} | tr '\n' ' '); \
+	  ptr=$$([ -n "$$ip" ] && dig +short -x $$ip | tr '\n' ' '); \
+	  echo "Publish these records (PTR: at your hosting provider):"; \
+	  echo "  ${MRELAY_POSTFIX_HOSTNAME}.  A    <public IP of this server>"; \
+	  echo "  ${MRELAY_POSTFIX_DOMAIN}.  MX   10 ${MRELAY_POSTFIX_HOSTNAME}."; \
+	  echo "  <public IP>  PTR  ${MRELAY_POSTFIX_HOSTNAME}."; \
+	  echo "Published now:"; \
+	  echo "  A   ${MRELAY_POSTFIX_HOSTNAME}: $${ip:-(none)}"; \
+	  echo "  MX  ${MRELAY_POSTFIX_DOMAIN}: $${mx:-(none)}"; \
+	  echo "  PTR $${ip:-?}: $${ptr:-(none)}"; \
+	  ok=1; \
+	  [ -n "$$ip" ] || { echo "MISSING: A record for ${MRELAY_POSTFIX_HOSTNAME}"; ok=0; }; \
+	  echo " $$mx" | grep -qiF " ${MRELAY_POSTFIX_HOSTNAME}." || { echo "MISSING: MX of ${MRELAY_POSTFIX_DOMAIN} pointing to ${MRELAY_POSTFIX_HOSTNAME}"; ok=0; }; \
+	  [ "$$ptr" = "${MRELAY_POSTFIX_HOSTNAME}. " ] || { echo "CHECK: PTR of $${ip:-the IP} should be ${MRELAY_POSTFIX_HOSTNAME}"; ok=0; }; \
+	  [ $$ok = 1 ] && echo "OK"; true
+
 dns.dkim:
-	@ echo "--- DKIM ---"
-	@ echo "List of local DKIM public keys for '${MRELAY_POSTFIX_DOMAIN}':"
+	@ echo "--- DKIM (only needed if mail is sent through mrelay) ---"
+	@ echo "Publish as TXT ${MRELAY_POSTFIX_DKIM_SELECTOR}._domainkey.${MRELAY_POSTFIX_DOMAIN}:"
 	@ docker exec mrelay_postfix bash -c "find '/etc/opendkim/keys/' -name '*.txt' | grep '${MRELAY_POSTFIX_DOMAIN}' | xargs -n1 cat"
 	@ echo "Testing DKIM public key for '${MRELAY_POSTFIX_DOMAIN}':"
-	@ docker exec mrelay_postfix bash -c "opendkim-testkey -d ${MRELAY_POSTFIX_DOMAIN} -vvv"
+	@ docker exec mrelay_postfix bash -c "opendkim-testkey -d ${MRELAY_POSTFIX_DOMAIN} -vvv" || true
 	@ echo "NOTE: Key not secure means that is not protected via DNSSEC."
+	@ echo "Without this record OpenDKIM only verifies incoming mail (no signing)."
 
 dns.spf:
 	@ echo "--- SPF ---"
-	@ echo "List of public SPF records for '${MRELAY_POSTFIX_DOMAIN}':"
-	dig +short TXT ${MRELAY_POSTFIX_DOMAIN} | grep spf
-	@ echo "To go live your SPF record should use '-all', for example:"
-	@ echo "\"v=spf1 mx -all\"  # Only MX servers are allowed, other rejected."
+	@ echo "Published SPF record for '${MRELAY_POSTFIX_DOMAIN}':"
+	@ dig +short TXT ${MRELAY_POSTFIX_DOMAIN} | grep spf || echo "  (none)"
+	@ echo "List every server or provider that sends mail for the domain, then '-all':"
+	@ echo "  \"v=spf1 mx -all\"                          # only if all mail leaves through the MX"
+	@ echo "  \"v=spf1 include:<your provider> -all\"     # mail sent through a provider"
+	@ echo "With DMARC p=reject, a sender missing here fails unless its DKIM passes."
 	@ echo "See https://www.spf-record.com/ for more details."
 
 dns.dmarc:
 	@ echo "--- DMARC ---"
-	@ echo "List of public DMARC records for '${MRELAY_POSTFIX_DOMAIN}':"
-	dig +short TXT _dmarc.${MRELAY_POSTFIX_DOMAIN} | grep dmarc
-	@ echo "To go live your DMARC record should use progressively, for example:"
-	@ echo "\"v=DMARC1; p=none; rua=mailto:postmaster@${MRELAY_POSTFIX_DOMAIN};\""
-	@ echo "\"v=DMARC1; p=quarantine; pct=10; rua=mailto:postmaster@${MRELAY_POSTFIX_DOMAIN};\""
-	@ echo "\"v=DMARC1; p=reject; pct=10; rua=mailto:postmaster@${MRELAY_POSTFIX_DOMAIN};\""
-	@ echo "\"v=DMARC1; p=reject; pct=100; rua=mailto:postmaster@${MRELAY_POSTFIX_DOMAIN};\""
-	@ echo "\"v=DMARC1; p=reject; pct=100; adkim=s; aspf=s; rua=mailto:postmaster@${MRELAY_POSTFIX_DOMAIN};\""
+	@ echo "Published DMARC record for '${MRELAY_POSTFIX_DOMAIN}':"
+	@ dig +short TXT _dmarc.${MRELAY_POSTFIX_DOMAIN} | grep -i dmarc || echo "  (none)"
+	@ echo "Reports are saved by mrelay when sent to dmarc@${MRELAY_POSTFIX_DOMAIN}."
+	@ echo "Raise the policy step by step, while the reports look clean:"
+	@ echo "  \"v=DMARC1; p=none; rua=mailto:dmarc@${MRELAY_POSTFIX_DOMAIN}\""
+	@ echo "  \"v=DMARC1; p=quarantine; pct=10; rua=mailto:dmarc@${MRELAY_POSTFIX_DOMAIN}\""
+	@ echo "  \"v=DMARC1; p=reject; rua=mailto:dmarc@${MRELAY_POSTFIX_DOMAIN}\""
+	@ echo "Strict alignment (adkim=s; aspf=s) breaks providers that sign with a subdomain."
 	@ echo "See https://dmarc.org/overview/ and https://dmarc.org/resources/deployment-tools/ for more details."
 
-dns: dns.dkim dns.spf dns.dmarc
+dns: dns.basic dns.dkim dns.spf dns.dmarc
 
 # L1: configuration checks, no mail sent. Default: a throwaway container with
 # the example.test domain (test/example.test.env). LIVE=1: the running container.
