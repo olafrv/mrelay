@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased: Ubuntu 26.04 LTS
+
+The Postfix image moves from Ubuntu 24.04 to 26.04 LTS (supported until 2031).
+
+| Package | 24.04 | 26.04 |
+|---|---|---|
+| Postfix | 3.8.6 | 3.10.6 |
+| OpenSSL | 3.0.13 | 3.5.5 (post-quantum key exchange for STARTTLS) |
+| OpenDMARC | 1.4.2-4.1 | 1.4.2-5.1 |
+| policyd-spf | 3.0.4 | 3.1.0 |
+| rsyslog / supervisor | 8.2312 / 4.2.5 | 8.2512 / 4.3.0 |
+
+### Upgrade notes
+
+- Nothing to do by hand: `make postfix.start` (or `make update`) rebuilds the
+  image. Postfix 3.10 refreshes its chroot on the volume by itself at start;
+  the queue, keys and reports on `mount/postfix` are kept.
+- Rolling back: set `FROM ubuntu:24.04` in `postfix/Dockerfile` and run
+  `make postfix.start`.
+
 ## Unreleased: tunnel monitor removed
 
 `tunnel_monitor` (deprecated in the security hardening release) is removed:
