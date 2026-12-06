@@ -109,8 +109,13 @@ Read these before deploying to an existing server.
 - Postfix logs through rsyslog only (`maillog_file` removed: it stopped
   `postsuper` with a permission error).
 - Log files are not readable by other users on the host.
-- The OpenDMARC source download is checked against a SHA-256 checksum
-  (`OPENDMARC_VERSION` and `OPENDMARC_SHA256` build arguments).
+- OpenDMARC comes from Ubuntu's package instead of being built from the 2021
+  source: fixes arrive with `make update`, and the image builds faster.
+- OpenDMARC now uses the Public Suffix List: it was downloaded every night
+  but never configured, so organizational domains like `example.co.uk` were
+  wrong (relaxed alignment). The current list comes from publicsuffix.org at
+  start and nightly; a failed or invalid download keeps the previous list
+  (Ubuntu's older copy only as a last resort).
 - Without a Spamhaus key, Postfix no longer fails on empty restriction
   classes.
 

@@ -66,6 +66,14 @@ check "keeps AR from a longer name (${H}.evil.test)" \
     bash -c "! postmap -q 'Authentication-Results: ${H}.evil.test; dkim=pass' ${hc} | grep -q IGNORE"
 check "OpenDMARC rejects multi-address From" \
     grep -qE '^RejectMultiValueFrom +true' /etc/opendmarc/opendmarc.conf
+check "OpenDMARC is Ubuntu's package (updated with the image)" \
+    bash -c "dpkg-query -W -f='\${Status}' opendmarc | grep -q 'install ok installed'"
+check "OpenDMARC is configured with the Public Suffix List" \
+    grep -qE '^PublicSuffixList +/run/opendmarc/public_suffix_list.dat' /etc/opendmarc/opendmarc.conf
+check "nightly Public Suffix List update scheduled" grep -q opendmarc-psl.sh /etc/cron.d/opendmarc-psl
+if pgrep -x opendmarc >/dev/null; then   # list downloaded by opendmarc-psl.sh at start
+    check "Public Suffix List present and valid (has co.uk)" grep -qx 'co\.uk' /run/opendmarc/public_suffix_list.dat
+fi
 
 echo "== Spamhaus mode (${MRELAY_POSTFIX_SPAMHAUS_MODE:-reject})"
 if [ "${MRELAY_POSTFIX_SPAMHAUS_MODE:-reject}" = reject ]; then
