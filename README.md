@@ -242,7 +242,8 @@ reloaded automatically.
 
 > **Note:** This is only needed if you are not using Tailscale VPN.
 
-Then run the following command:
+Set `MRELAY_TUNNEL_SSH_URL`, `MRELAY_TUNNEL_SSH_KEY` and
+`MRELAY_TUNNEL_FORWARD` in `.env` (see *Environment Variables*), then:
 
 ```bash
 make tunnel.start  # start the container
@@ -365,8 +366,9 @@ Tests (none of them changes the running containers, except where noted):
 make test.config         # L1: throwaway containers with the example.test
                          # domain: postfix configuration, certs, web, tunnel
 make test.smoke          # full start of the postfix image: delivery, upgrade
-                         # from old IDs, filter failure, DMARC mailbox limits,
-                         # certificate picked up without restart
+                         # from old IDs, filter failure, DMARC mailbox limits;
+                         # certificate: waits for it, renewal picked up without
+                         # restart, stops when it is lost, starts when back
 make test.config LIVE=1  # the same configuration checks on the live container
 make test                # L2: SMTP tests against the live server (swaks),
                          # needs MRELAY_TEST_RCPT; sends test mail
