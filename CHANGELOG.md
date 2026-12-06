@@ -6,6 +6,12 @@ the next tag.
 
 ## Unreleased
 
+Nothing yet.
+
+## v3.0.1 (2026-12-06): documentation
+
+No code changes since v3.0.0.
+
 ### Documentation
 
 - README: new *Versions and rollback* section (run an older tag, return to
