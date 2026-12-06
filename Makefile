@@ -2,7 +2,7 @@ include .env
 export
 
 # Targets are commands, not files (a test/ folder exists, for example)
-.PHONY: test test.config test.smoke build push dns dns.basic dns.dkim dns.spf dns.dmarc dns.mta-sts env web.test
+.PHONY: update test test.config test.smoke build push dns dns.basic dns.dkim dns.spf dns.dmarc dns.mta-sts env web.test
 
 # MRELAY_BUILD_LOCAL=1 => images are built here from source, never pulled from
 # or pushed to DOCKER_REGISTRY (so the running code always matches this repo).
@@ -219,24 +219,54 @@ else
 		docker buildx create --name multi-arch-builder; \
 	fi
 	# This is the way, build+push multi-arch images (amd64, arm64)
-	docker buildx build \
+	docker buildx build --pull --no-cache \
 		--build-arg "MRELAY_TIMEZONE=${MRELAY_TIMEZONE}" \
 		--push --platform ${DOCKER_PLATFORM} \
 		-t ${DOCKER_REGISTRY}/mrelay_postfix:latest ./postfix
-	docker buildx build \
+	docker buildx build --pull --no-cache \
 		--push --platform ${DOCKER_PLATFORM} \
 		-t ${DOCKER_REGISTRY}/mrelay_certs:latest ./certs
-	docker buildx build \
+	docker buildx build --pull --no-cache \
 		--push --platform ${DOCKER_PLATFORM} \
 		-t ${DOCKER_REGISTRY}/mrelay_web:latest ./web
-	docker buildx build \
+	docker buildx build --pull --no-cache \
 		--push --platform ${DOCKER_PLATFORM} \
 		-t ${DOCKER_REGISTRY}/mrelay_tunnel_monitor:latest ./tunnel_monitor
-	docker build -t ${DOCKER_REGISTRY}/mrelay_tunnel:latest ./tunnel
+	docker build --pull --no-cache -t ${DOCKER_REGISTRY}/mrelay_tunnel:latest ./tunnel
 	docker push ${DOCKER_REGISTRY}/mrelay_tunnel:latest
 endif
 
 push: build
+
+# Security updates: rebuild the running mrelay containers from the newest base
+# images and packages (no build cache), restart them, then run the live checks.
+# Only containers running on this host are touched. Run it weekly (README).
+UPDATE_COMPONENTS := certs postfix web tunnel tunnel_monitor
+update:
+	@ running=""; for c in $(UPDATE_COMPONENTS); do \
+	    docker ps --format '{{.Names}}' | grep -qx "mrelay_$$c" && running="$$running $$c"; \
+	  done; \
+	  [ -n "$$running" ] || { echo "No mrelay container running."; exit 1; }; \
+	  echo "--- $$(date '+%F %T') updating:$$running"; \
+	  for c in $$running; do \
+	    if [ -n "$(BUILD_LOCAL)" ]; then \
+	      docker compose -f ./$$c/docker-compose.yaml build --pull --no-cache || exit 1; \
+	    else \
+	      docker compose -f ./$$c/docker-compose.yaml pull || exit 1; \
+	    fi; \
+	  done; \
+	  for c in $$running; do \
+	    docker compose -f ./$$c/docker-compose.yaml up --detach || exit 1; \
+	  done; \
+	  failed=0; \
+	  if echo "$$running" | grep -qw postfix; then \
+	    for i in $$(seq 30); do sleep 3; docker exec mrelay_postfix postfix status >/dev/null 2>&1 && break; done; \
+	    $(MAKE) -s test.config LIVE=1 || failed=1; \
+	  fi; \
+	  if echo "$$running" | grep -qw web; then \
+	    sleep 5; $(MAKE) -s web.test || failed=1; \
+	  fi; \
+	  if [ $$failed = 0 ]; then echo "--- update OK"; else echo "--- update: CHECKS FAILED"; exit 1; fi
 
 dns.basic:
 	@ echo "--- A / MX / PTR ---"

@@ -301,6 +301,24 @@ by other users on the host (`sudo` to read `mount/logs`).
 DNS records: see *DNS Records* above. Recommended DMARC policy once the
 reports look clean: `p=reject`.
 
+## Updates
+
+`make *.start` reuses Docker's build cache, so it does not install security
+updates. `make update` does: for every mrelay container running on the host,
+it pulls the newest base image, rebuilds without cache (fresh `apt`/`apk`
+packages), restarts it, and runs `make test.config LIVE=1` and `make web.test`.
+Postfix is down for a few seconds while it restarts (senders retry).
+
+Run it weekly, for example from the crontab of a user in the `docker` group:
+
+```
+0 4 * * 1  cd /path/to/mrelay && make update >> $HOME/mrelay-update.log 2>&1
+```
+
+Check the log for `--- update OK` (or `CHECKS FAILED`). Old images stay on
+disk; remove them from time to time with `docker image prune`. A `git pull`
+is still needed for changes to mrelay itself.
+
 ## Monitoring and Alerting
 
 You can use [Uptime Kuma](https://github.com/louislam/uptime-kuma) (keyword

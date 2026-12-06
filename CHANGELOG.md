@@ -131,7 +131,14 @@ Read these before deploying to an existing server.
 ### Build and tooling
 
 - `make install.docker` downloads the install script from a fixed commit.
-- Base images pinned by digest (`mrelay_certs`, `mrelay_web`).
+- **`make update`** (security updates): rebuilds the mrelay containers running
+  on the host from the newest base images and packages, without the build
+  cache, restarts them and runs the live checks. Before, `make *.start` reused
+  the cached base image and `apt-get` layer, so packages were never updated.
+  Run it weekly (see *Updates* in the README).
+- Base images follow update-friendly tags: `nginx-unprivileged:stable-alpine`
+  and `certbot/dns-cloudflare:latest`; `make build` (published images) also
+  pulls fresh base images without cache.
 
 ### Tests
 

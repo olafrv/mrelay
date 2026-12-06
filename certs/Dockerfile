@@ -1,5 +1,6 @@
-# Official certbot image with the Cloudflare DNS plugin, pinned by digest.
-FROM certbot/dns-cloudflare:v5.10.0@sha256:6d5e1e84f687ce81786c97cbeccb9dda94d86bbb29a81dbb85527bd68008d77d
+# Official certbot image with the Cloudflare DNS plugin (it has no minor-version
+# tags). Updates arrive with `make update` (fresh pull, no cache).
+FROM certbot/dns-cloudflare:latest
 
 COPY ./run.sh /run.sh
 RUN chmod 755 /run.sh

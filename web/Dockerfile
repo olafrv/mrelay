@@ -1,5 +1,5 @@
-# Same base image as the former ~/static container, pinned by digest.
-ARG NGINX_IMAGE=nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
+# nginx stable branch: patches arrive with `make update` (fresh pull, no cache).
+ARG NGINX_IMAGE=nginxinc/nginx-unprivileged:stable-alpine
 
 # Self-signed placeholder, served only for a hostname whose certificate does
 # not exist yet (e.g. before its first HTTP-01 issuance). Not a secret.
