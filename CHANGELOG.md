@@ -6,6 +6,10 @@ the next tag.
 
 ## Unreleased
 
+Nothing yet.
+
+## v3.1.0 (2026-12-06): mail hostname page, abuse@
+
 ### mrelay_web
 
 - The mail hostname answers every request with `200` and an empty page
@@ -20,6 +24,16 @@ the next tag.
 
 - `abuse@<domain>` is always accepted, like `postmaster@`, when
   `MRELAY_POSTFIX_RELAY_RECIPIENTS` is set.
+
+### Upgrade notes
+
+- `make web.start` (or the weekly `make update`) applies the web changes.
+  Uptime monitors that expected a 404 on `https://<hostname>/` must expect
+  200 now; monitors using `/status` with the header are unaffected.
+- Optional: add an operator page (see *Security behaviour* in the README),
+  then `make web.reload`.
+- `make postfix.start` (or `make update`) applies the `abuse@` change; it
+  matters only when `MRELAY_POSTFIX_RELAY_RECIPIENTS` is set.
 
 ## v3.0.1 (2026-12-06): documentation
 
