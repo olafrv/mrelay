@@ -94,7 +94,7 @@ echo "== Relay recipients"
 if [ -n "${MRELAY_POSTFIX_RELAYHOST}" ] && [ -n "${MRELAY_POSTFIX_RELAY_RECIPIENTS}" ]; then
     rr=hash:/etc/postfix/relay_recipients
     check "relay_recipient_maps is set" equals "${rr}" postconf -h relay_recipient_maps
-    for r in ${MRELAY_POSTFIX_RELAY_RECIPIENTS} dmarc@${D} tlsrpt@${D} postmaster@${D}; do
+    for r in ${MRELAY_POSTFIX_RELAY_RECIPIENTS} dmarc@${D} tlsrpt@${D} postmaster@${D} abuse@${D}; do
         check "accepted: ${r}" postmap -q "${r}" "${rr}"
     done
     if ! grep -q "^@${D} " /etc/postfix/relay_recipients; then

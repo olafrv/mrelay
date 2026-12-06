@@ -66,7 +66,8 @@ else
     # accepted and relayed, and spam to invented addresses ends as bounces
     # from the home server. Unknown ones are rejected during the SMTP
     # conversation (no bounce later). "@domain" accepts the whole domain.
-    # mrelay's own mailboxes and postmaster@ (RFC 5321) are always added.
+    # mrelay's own mailboxes, postmaster@ (RFC 5321) and abuse@ (RFC 2142,
+    # where platforms send complaints) are always added.
     if [ -n "${MRELAY_POSTFIX_RELAY_RECIPIENTS}" ]
     then
         rr=/etc/postfix/relay_recipients
@@ -79,7 +80,7 @@ else
                      exit 1 ;;
             esac
         done
-        for a in dmarc tlsrpt postmaster
+        for a in dmarc tlsrpt postmaster abuse
         do
             echo "${a}@${MRELAY_POSTFIX_DOMAIN} OK" >> "${rr}"
         done
