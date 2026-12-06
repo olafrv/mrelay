@@ -31,6 +31,13 @@ Read these before deploying to an existing server.
    until the certificate is readable, port 25 stays closed.
 8. **Reading logs on the host needs `sudo`** (`mount/logs` is `770`, files
    `640`).
+9. **Protect `/status` (recommended):** set `MRELAY_WEB_STATUS_TOKEN`
+   (`openssl rand -hex 16`), run `make web.start`, then add the header from
+   `make web.status.header` to your uptime monitor; without it the monitor
+   gets 404.
+10. **Schedule `make update` weekly** on every host that runs mrelay
+    containers (crontab line in the README, *Updates*): `make *.start` alone
+    never installs security updates.
 
 ### New: `mrelay_certs` container
 
