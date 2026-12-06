@@ -69,7 +69,7 @@ Create the `.env` file `VARIABLE=VALUE` even if empty `VARIABLE=` with the varia
 | MRELAY_WEB_SITES                   | `www.example.com` or empty           | Web: hostnames served from `mount/www/sites/<host>/`.             |
 | MRELAY_WEB_ACME_DOMAINS            | `other.example.org` or empty         | Web: site hostnames outside Cloudflare (own HTTP-01 certificate). |
 | MRELAY_WEB_STATUS                  | `1` (default) or `0`                 | Web: serve `https://<hostname>/status`.                           |
-| MRELAY_WEB_STATUS_TOKEN            | `openssl rand -hex 16` or empty      | Web: serve the status only at `/status/<token>` (recommended: it shows error reasons). Empty: public `/status`. |
+| MRELAY_WEB_STATUS_TOKEN            | `openssl rand -hex 16` or empty      | Web: `/status` answers only with the header `Authorization: Bearer <token>` (recommended: it shows error reasons). Empty: public `/status`. |
 | MRELAY_WEB_BIND                    | empty (all addresses) or an IP       | Web: host address for ports 80/443.                               |
 | MRELAY_WEB_HTTP_PORT / _HTTPS_PORT | `80` / `443`                         | Web: host ports (MTA-STS needs 443).                              |
 | MRELAY_POSTFIX_MTA_STS_MODE        | empty, `testing` or `enforce`        | Web: serve the MTA-STS policy (needs `mta-sts.<domain>` in EXTRA_DOMAINS). |
@@ -208,13 +208,16 @@ Certificates are managed by `mrelay_certs` (see above); the old
 
 Optional. Serves on ports 80/443:
 
-* `https://<hostname>/status/<token>`: `<time> OK` when Postfix runs, the
-  relay host answers and the certificates are fine (more than 14 days left),
-  otherwise `<time> ERROR <reason>`. Point your uptime monitor at it (keyword
-  `OK`); `make web.status.url` prints the URL. The reason can name internal
-  hosts, so set `MRELAY_WEB_STATUS_TOKEN` (at least 16 characters): the page
-  is then only at that secret path, `/status` is 404 and the token is not
-  written to the access log. Without a token it is the public `/status`.
+* `https://<hostname>/status`: `<time> OK` when Postfix runs, the relay host
+  answers and the certificates are fine (more than 14 days left), otherwise
+  `<time> ERROR <reason>`. Point your uptime monitor at it (keyword `OK`).
+  The reason can name internal hosts, so set `MRELAY_WEB_STATUS_TOKEN` (at
+  least 16 characters, e.g. `openssl rand -hex 16`): the page then answers
+  only with the header `Authorization: Bearer <token>`, anything else gets
+  404. The token is never in the URL, so not in any access log.
+  `make web.status.header` prints the URL and the header (Uptime Kuma: paste
+  the JSON into the monitor's *Headers* field). Without a token `/status` is
+  public.
 * `https://mta-sts.<domain>/.well-known/mta-sts.txt` when
   `MRELAY_POSTFIX_MTA_STS_MODE` is set; `make dns.mta-sts` prints the DNS
   records to publish and compares them with what is published.
@@ -328,7 +331,7 @@ is still needed for changes to mrelay itself.
 ## Monitoring and Alerting
 
 You can use [Uptime Kuma](https://github.com/louislam/uptime-kuma) (keyword
-monitor) on the status page of `mrelay_web` (`make web.status.url`, see
+monitor) on the status page of `mrelay_web` (`make web.status.header`, see
 *Web* above): it shows `OK` only
 when Postfix runs, the relay host answers on its port and the certificates
 renew fine (more than 14 days left), otherwise `ERROR <reason>`. You can also

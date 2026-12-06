@@ -86,9 +86,10 @@ done
 if [ -n "$STATUS_TOKEN" ]; then
     echo "$STATUS_TOKEN" | grep -qE '^[A-Za-z0-9_-]{16,}$' || \
         die "MRELAY_WEB_STATUS_TOKEN must be at least 16 characters: letters, digits, - or _ (openssl rand -hex 16)"
-    STATUS_PATH="/status/$STATUS_TOKEN"
+    # Without the header (or with a wrong token): 404, like any missing page
+    STATUS_AUTH="if (\$http_authorization != \"Bearer $STATUS_TOKEN\") { return 404; }"
 else
-    STATUS_PATH="/status"
+    STATUS_AUTH=
     [ "$STATUS" = "1" ] && log "WARNING: /status is public and shows error reasons (internal names); set MRELAY_WEB_STATUS_TOKEN"
 fi
 if [ -n "$MTA_STS_MODE" ]; then
@@ -123,9 +124,6 @@ limit_req_zone \$binary_remote_addr zone=mrelay:10m rate=10r/s;
 limit_req zone=mrelay burst=10 nodelay;
 ssl_protocols TLSv1.2 TLSv1.3;
 ssl_session_cache shared:mrelay_tls:1m;
-# Access log line for the status page without its secret path
-log_format mrelay_status '\$remote_addr - - [\$time_local] "\$request_method /status/<token>" '
-                         '\$status \$body_bytes_sent "\$http_referer" "\$http_user_agent" "-"';
 
 # Unknown hostnames: no answer on HTTP, TLS handshake refused on HTTPS
 server {
@@ -171,13 +169,11 @@ fi
 
 if [ "$STATUS" = "1" ]; then
     echo
-    echo "# Relay status for monitoring (secret path when MRELAY_WEB_STATUS_TOKEN is set)"
+    echo "# Relay status for monitoring (Authorization: Bearer <MRELAY_WEB_STATUS_TOKEN> when set)"
     https_server "$H"
-    STATUS_LOG=
-    [ -n "$STATUS_TOKEN" ] && STATUS_LOG="access_log /dev/stdout mrelay_status;"
 cat <<EOF
-    location = $STATUS_PATH {
-        $STATUS_LOG
+    location = /status {
+        $STATUS_AUTH
         limit_except GET { deny all; }
         default_type text/plain;
         $HEADERS

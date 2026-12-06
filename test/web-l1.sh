@@ -119,13 +119,13 @@ check "MTA-STS policy: text/plain, mode testing, mx" bash -c \
 check "MTA-STS id is stable and 20 characters" bash -c \
     "a=\$(docker exec ${NAME} /mta-sts-policy.sh --id); b=\$(docker exec ${NAME} /mta-sts-policy.sh --id); [ \"\$a\" = \"\$b\" ] && [ \${#a} = 20 ]"
 
-function status_is { sleep 5; docker exec "${NAME}" curl -sk --resolve mx.example.test:8443:127.0.0.1 "https://mx.example.test:8443/status/${TOKEN}" | grep -qE "$1"; }
+function status_is { sleep 5; docker exec "${NAME}" curl -sk --resolve mx.example.test:8443:127.0.0.1 -H "Authorization: Bearer ${TOKEN}" https://mx.example.test:8443/status | grep -qE "$1"; }
 fresh_status
 check "/status OK with fresh relay and certificate status" status_is ' OK$'
-check "with a token, /status without it is 404" bash -c \
+check "with a token, /status without the header is 404" bash -c \
     "[ \"\$(docker exec ${NAME} curl -sk -o /dev/null -w '%{http_code}' --resolve mx.example.test:8443:127.0.0.1 https://mx.example.test:8443/status)\" = 404 ]"
-check "wrong token is 404" bash -c \
-    "[ \"\$(docker exec ${NAME} curl -sk -o /dev/null -w '%{http_code}' --resolve mx.example.test:8443:127.0.0.1 https://mx.example.test:8443/status/wrong-token-0123456789)\" = 404 ]"
+check "wrong token in the header is 404" bash -c \
+    "[ \"\$(docker exec ${NAME} curl -sk -o /dev/null -w '%{http_code}' --resolve mx.example.test:8443:127.0.0.1 -H 'Authorization: Bearer wrong-token-0123456789' https://mx.example.test:8443/status)\" = 404 ]"
 check "the token is not in the access log" bash -c "! docker logs ${NAME} 2>&1 | grep -q '${TOKEN}'"
 echo "$(date -u +%FT%TZ) ERROR relay relay.example.test:25 unreachable" > "${T}/status/relay/status.txt"
 check "/status ERROR when the relay is unreachable" status_is 'ERROR relay .*unreachable'
