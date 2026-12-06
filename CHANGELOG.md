@@ -56,6 +56,8 @@ Read these before deploying to an existing server.
   `<host>.conf` snippet per site (`MRELAY_WEB_SITES`).
 - `https://<hostname>/status`: `OK` only when Postfix runs, the relay host
   answers and the certificates are fine (more than 14 days left).
+  With `MRELAY_WEB_STATUS_TOKEN` it is served only at `/status/<token>` (the
+  error reasons can name internal hosts); `make web.status.url` prints it.
 - The MTA-STS policy at `https://mta-sts.<domain>/.well-known/mta-sts.txt`
   (`MRELAY_POSTFIX_MTA_STS_MODE=testing|enforce`); `make dns.mta-sts` prints
   the DNS records (MTA-STS and TLS reporting) and compares them with what is
@@ -162,7 +164,7 @@ Read these before deploying to an existing server.
 All optional. See the README table.
 
 `MRELAY_CERTS_READER_GID`, `MRELAY_WEB_SITES`, `MRELAY_WEB_ACME_DOMAINS`,
-`MRELAY_WEB_STATUS`, `MRELAY_WEB_BIND`, `MRELAY_WEB_HTTP_PORT`,
+`MRELAY_WEB_STATUS`, `MRELAY_WEB_STATUS_TOKEN`, `MRELAY_WEB_BIND`, `MRELAY_WEB_HTTP_PORT`,
 `MRELAY_WEB_HTTPS_PORT`, `MRELAY_POSTFIX_MTA_STS_MODE`,
 `MRELAY_POSTFIX_SPAMHAUS_MODE`, `MRELAY_POSTFIX_MILTER_DEFAULT_ACTION`,
 `MRELAY_POSTFIX_REQUIRE_TLS`,

@@ -11,6 +11,8 @@ HTTPS="${MRELAY_WEB_HTTPS_PORT:-443}"
 unquote() { local v="$1"; v="${v#[\"\']}"; echo "${v%[\"\']}"; }
 SITES=$(unquote "${MRELAY_WEB_SITES:-}")
 ACME_DOMAINS=$(unquote "${MRELAY_WEB_ACME_DOMAINS:-}")
+TOKEN=$(unquote "${MRELAY_WEB_STATUS_TOKEN:-}")
+STATUS_PATH="/status${TOKEN:+/${TOKEN}}"
 failed=0
 
 function check
@@ -38,7 +40,10 @@ for s in ${SITES}; do
     fi
 done
 if [ "${MRELAY_WEB_STATUS:-1}" = 1 ]; then
-    check "/status is OK" bash -c "curl -s -m 10 --resolve $H:${HTTPS}:127.0.0.1 https://$H:${HTTPS}/status | grep -qE ' OK$'"
+    check "/status is OK" bash -c "curl -s -m 10 --resolve $H:${HTTPS}:127.0.0.1 https://$H:${HTTPS}${STATUS_PATH} | grep -qE ' OK$'"
+    if [ -n "${TOKEN}" ]; then
+        check "/status without the token is 404" bash -c "[ \"\$(curl -s -m 10 --resolve $H:${HTTPS}:127.0.0.1 -o /dev/null -w '%{http_code}' https://$H:${HTTPS}/status)\" = 404 ]"
+    fi
     check "$H/ is 404" bash -c "[ \"\$(curl -s -m 10 --resolve $H:${HTTPS}:127.0.0.1 -o /dev/null -w '%{http_code}' https://$H:${HTTPS}/)\" = 404 ]"
 fi
 if [ -n "${MRELAY_POSTFIX_MTA_STS_MODE:-}" ]; then

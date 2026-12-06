@@ -51,7 +51,9 @@ chmod -R go+rX "${T}"; chmod 640 "${T}/le/live/example.test/privkey.pem"
 ENV=(-e MRELAY_POSTFIX_DOMAIN=example.test -e MRELAY_POSTFIX_HOSTNAME=mx.example.test
      -e "MRELAY_POSTFIX_CERTBOT_EXTRA_DOMAINS=www.example.test mta-sts.example.test"
      -e "MRELAY_WEB_SITES=www.example.test other.test" -e MRELAY_WEB_ACME_DOMAINS=other.test
-     -e MRELAY_POSTFIX_MTA_STS_MODE=testing -e MRELAY_WEB_WATCH_INTERVAL=2)
+     -e MRELAY_POSTFIX_MTA_STS_MODE=testing -e MRELAY_WEB_WATCH_INTERVAL=2
+     -e MRELAY_WEB_STATUS_TOKEN=test-token-0123456789)
+TOKEN=test-token-0123456789
 HARDENING=(--user 101:101 --group-add "${GID}" --cap-drop ALL
            --security-opt no-new-privileges:true --read-only
            --tmpfs /tmp:uid=101,gid=101,mode=0700
@@ -60,6 +62,12 @@ HARDENING=(--user 101:101 --group-add "${GID}" --cap-drop ALL
            --memory 128m --pids-limit 64)
 MOUNTS=(-v "${T}/le:/etc/letsencrypt:ro" -v "${T}/sites:/srv/www/sites:ro"
         -v "${T}/acme:/srv/www/acme:ro" -v "${T}/status:/srv/status:ro")
+
+# A status token that is too short must stop the container with a message
+out=$(docker run --rm "${HARDENING[@]}" "${MOUNTS[@]}" "${ENV[@]}" \
+      -e MRELAY_WEB_STATUS_TOKEN=short "${IMG}" 2>&1)
+check "too short status token: refused with a clear message" \
+    bash -c "grep -q 'MRELAY_WEB_STATUS_TOKEN must be' <<< \"\$1\"" _ "${out}"
 
 # A site with no certificate source must stop the container with a message
 out=$(docker run --rm "${HARDENING[@]}" "${MOUNTS[@]}" "${ENV[@]}" \
@@ -111,9 +119,14 @@ check "MTA-STS policy: text/plain, mode testing, mx" bash -c \
 check "MTA-STS id is stable and 20 characters" bash -c \
     "a=\$(docker exec ${NAME} /mta-sts-policy.sh --id); b=\$(docker exec ${NAME} /mta-sts-policy.sh --id); [ \"\$a\" = \"\$b\" ] && [ \${#a} = 20 ]"
 
-function status_is { sleep 5; docker exec "${NAME}" curl -sk --resolve mx.example.test:8443:127.0.0.1 https://mx.example.test:8443/status | grep -qE "$1"; }
+function status_is { sleep 5; docker exec "${NAME}" curl -sk --resolve mx.example.test:8443:127.0.0.1 "https://mx.example.test:8443/status/${TOKEN}" | grep -qE "$1"; }
 fresh_status
 check "/status OK with fresh relay and certificate status" status_is ' OK$'
+check "with a token, /status without it is 404" bash -c \
+    "[ \"\$(docker exec ${NAME} curl -sk -o /dev/null -w '%{http_code}' --resolve mx.example.test:8443:127.0.0.1 https://mx.example.test:8443/status)\" = 404 ]"
+check "wrong token is 404" bash -c \
+    "[ \"\$(docker exec ${NAME} curl -sk -o /dev/null -w '%{http_code}' --resolve mx.example.test:8443:127.0.0.1 https://mx.example.test:8443/status/wrong-token-0123456789)\" = 404 ]"
+check "the token is not in the access log" bash -c "! docker logs ${NAME} 2>&1 | grep -q '${TOKEN}'"
 echo "$(date -u +%FT%TZ) ERROR relay relay.example.test:25 unreachable" > "${T}/status/relay/status.txt"
 check "/status ERROR when the relay is unreachable" status_is 'ERROR relay .*unreachable'
 fresh_status 10

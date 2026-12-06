@@ -2,11 +2,15 @@ include .env
 export
 
 # Targets are commands, not files (a test/ folder exists, for example)
-.PHONY: update test test.config test.smoke build push dns dns.basic dns.dkim dns.spf dns.dmarc dns.mta-sts env web.test
+.PHONY: update web.status.url test test.config test.smoke build push dns dns.basic dns.dkim dns.spf dns.dmarc dns.mta-sts env web.test
 
 # MRELAY_BUILD_LOCAL=1 => images are built here from source, never pulled from
 # or pushed to DOCKER_REGISTRY (so the running code always matches this repo).
 BUILD_LOCAL := $(filter 1,$(MRELAY_BUILD_LOCAL))
+
+# The status page path: secret when MRELAY_WEB_STATUS_TOKEN is set
+STATUS_TOKEN := $(subst ",,$(subst ',,$(MRELAY_WEB_STATUS_TOKEN)))
+STATUS_URL := https://${MRELAY_POSTFIX_HOSTNAME}/status$(if $(STATUS_TOKEN),/$(STATUS_TOKEN))
 
 CERTS_IMAGE := ${DOCKER_REGISTRY}/mrelay_certs:latest
 CERTBOT_DIRS := --config-dir /etc/letsencrypt --work-dir /tmp/certbot-work --logs-dir /var/log/letsencrypt
@@ -139,6 +143,10 @@ web.reload:
 	docker exec mrelay_web /render.sh --reload
 
 # L2 checks against the running mrelay_web (no mail is sent)
+# Prints the status URL for your uptime monitor (contains the secret token)
+web.status.url:
+	@ echo "$(STATUS_URL)"
+
 web.test:
 	bash ./test/web-l2.sh
 
@@ -266,7 +274,7 @@ update:
 	  if echo "$$running" | grep -qw web; then \
 	    for i in $$(seq 40); do \
 	      [ "$$(docker inspect -f '{{.State.Health.Status}}' mrelay_web)" = healthy ] \
-	        && curl -s -m 5 https://${MRELAY_POSTFIX_HOSTNAME}/status | grep -q ' OK' && break; \
+	        && curl -s -m 5 $(STATUS_URL) | grep -q ' OK' && break; \
 	      sleep 3; \
 	    done; \
 	    $(MAKE) -s web.test || failed=1; \

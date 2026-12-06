@@ -11,6 +11,7 @@ EXTRA="${MRELAY_POSTFIX_CERTBOT_EXTRA_DOMAINS:-}"
 SITES="${MRELAY_WEB_SITES:-}"
 ACME_DOMAINS="${MRELAY_WEB_ACME_DOMAINS:-}"
 STATUS="${MRELAY_WEB_STATUS:-1}"
+STATUS_TOKEN="${MRELAY_WEB_STATUS_TOKEN:-}"
 MTA_STS_MODE="${MRELAY_POSTFIX_MTA_STS_MODE:-}"
 
 LIVE=/etc/letsencrypt/live
@@ -82,6 +83,14 @@ for s in $SITES; do
     [ "$s" = "$MTA_STS_HOST" ] && die "'$MTA_STS_HOST' is served from MRELAY_POSTFIX_MTA_STS_MODE, not a site"
     [ -d "$SITES_DIR/$s" ] || die "site folder $SITES_DIR/$s is missing (mount/www/sites/$s on the host)"
 done
+if [ -n "$STATUS_TOKEN" ]; then
+    echo "$STATUS_TOKEN" | grep -qE '^[A-Za-z0-9_-]{16,}$' || \
+        die "MRELAY_WEB_STATUS_TOKEN must be at least 16 characters: letters, digits, - or _ (openssl rand -hex 16)"
+    STATUS_PATH="/status/$STATUS_TOKEN"
+else
+    STATUS_PATH="/status"
+    [ "$STATUS" = "1" ] && log "WARNING: /status is public and shows error reasons (internal names); set MRELAY_WEB_STATUS_TOKEN"
+fi
 if [ -n "$MTA_STS_MODE" ]; then
     in_list "$MTA_STS_HOST" "$EXTRA" || \
         die "MTA-STS needs '$MTA_STS_HOST' in MRELAY_POSTFIX_CERTBOT_EXTRA_DOMAINS"
@@ -114,6 +123,9 @@ limit_req_zone \$binary_remote_addr zone=mrelay:10m rate=10r/s;
 limit_req zone=mrelay burst=10 nodelay;
 ssl_protocols TLSv1.2 TLSv1.3;
 ssl_session_cache shared:mrelay_tls:1m;
+# Access log line for the status page without its secret path
+log_format mrelay_status '\$remote_addr - - [\$time_local] "\$request_method /status/<token>" '
+                         '\$status \$body_bytes_sent "\$http_referer" "\$http_user_agent" "-"';
 
 # Unknown hostnames: no answer on HTTP, TLS handshake refused on HTTPS
 server {
@@ -159,10 +171,13 @@ fi
 
 if [ "$STATUS" = "1" ]; then
     echo
-    echo "# Relay status for monitoring"
+    echo "# Relay status for monitoring (secret path when MRELAY_WEB_STATUS_TOKEN is set)"
     https_server "$H"
+    STATUS_LOG=
+    [ -n "$STATUS_TOKEN" ] && STATUS_LOG="access_log /dev/stdout mrelay_status;"
 cat <<EOF
-    location = /status {
+    location = $STATUS_PATH {
+        $STATUS_LOG
         limit_except GET { deny all; }
         default_type text/plain;
         $HEADERS

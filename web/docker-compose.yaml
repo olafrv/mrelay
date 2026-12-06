@@ -31,7 +31,7 @@ services:
     env_file:
       - ../.env
     environment:
-      # Nothing secret is needed here
+      # Only the status token (MRELAY_WEB_STATUS_TOKEN) is needed here
       MRELAY_POSTFIX_CERTBOT_CF_API_KEY: ""
       MRELAY_POSTFIX_SPAMHAUS_KEY: ""
     volumes:
