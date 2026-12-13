@@ -6,10 +6,19 @@ the next tag.
 
 ## Unreleased
 
+Nothing yet.
+
+## v3.1.1 (2026-12-14): robots.txt on the MTA-STS hostname
+
 ### mrelay_web
 
 - The MTA-STS hostname serves `/robots.txt` with `Disallow: /`, so search
   engines that find it in certificate logs stop crawling it.
+
+### Upgrade notes
+
+- `make web.start` (or the weekly `make update`) applies it; it matters only
+  when `MRELAY_POSTFIX_MTA_STS_MODE` is set.
 
 ## v3.1.0 (2026-12-06): mail hostname page, abuse@
 
