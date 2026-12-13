@@ -214,6 +214,12 @@ cat <<EOF
         default_type text/plain;
         alias $RUN/mta-sts.txt;
     }
+    # Crawlers find this hostname in certificate logs: keep them off it
+    location = /robots.txt {
+        limit_except GET { deny all; }
+        default_type text/plain;
+        return 200 "User-agent: *\nDisallow: /\n";
+    }
     location / { return 404; }
 }
 EOF

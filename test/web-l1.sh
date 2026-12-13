@@ -129,6 +129,8 @@ check "mail hostname: security.txt served as text/plain" bash -c \
     "docker exec ${NAME} curl -sk -D- --resolve mx.example.test:8443:127.0.0.1 https://mx.example.test:8443/.well-known/security.txt | tr -d '\r' | grep -q '^Content-Type: text/plain' && docker exec ${NAME} curl -sk --resolve mx.example.test:8443:127.0.0.1 https://mx.example.test:8443/.well-known/security.txt | grep -q '^Contact: mailto:postmaster@'"
 check "MTA-STS policy: text/plain, mode testing, mx" bash -c \
     "docker exec ${NAME} curl -sk -D- --resolve mta-sts.example.test:8443:127.0.0.1 https://mta-sts.example.test:8443/.well-known/mta-sts.txt | tr -d '\r' | grep -q '^Content-Type: text/plain' && docker exec ${NAME} curl -sk --resolve mta-sts.example.test:8443:127.0.0.1 https://mta-sts.example.test:8443/.well-known/mta-sts.txt | tr -d '\r' | grep -q '^mx: mx.example.test' "
+check "MTA-STS host: robots.txt disallows everything" bash -c \
+    "docker exec ${NAME} curl -sk --resolve mta-sts.example.test:8443:127.0.0.1 https://mta-sts.example.test:8443/robots.txt | tr -d '\r' | grep -qx 'Disallow: /'"
 check "MTA-STS id is stable and 20 characters" bash -c \
     "a=\$(docker exec ${NAME} /mta-sts-policy.sh --id); b=\$(docker exec ${NAME} /mta-sts-policy.sh --id); [ \"\$a\" = \"\$b\" ] && [ \${#a} = 20 ]"
 

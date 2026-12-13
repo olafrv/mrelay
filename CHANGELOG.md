@@ -6,7 +6,10 @@ the next tag.
 
 ## Unreleased
 
-Nothing yet.
+### mrelay_web
+
+- The MTA-STS hostname serves `/robots.txt` with `Disallow: /`, so search
+  engines that find it in certificate logs stop crawling it.
 
 ## v3.1.0 (2026-12-06): mail hostname page, abuse@
 
