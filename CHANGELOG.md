@@ -6,7 +6,15 @@ the next tag.
 
 ## Unreleased
 
-Nothing yet.
+### mrelay_postfix
+
+- Blocklist rejections (554) no longer show the Spamhaus DQS hostname, which
+  contains the private key.
+
+### Upgrade notes
+
+- Rebuild and recreate the container (`make update` does both). If clients
+  were rejected before, replace the DQS key: they received it in the reply.
 
 ## v3.1.1 (2026-12-14): robots.txt on the MTA-STS hostname
 
